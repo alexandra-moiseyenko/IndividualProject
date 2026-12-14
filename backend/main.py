@@ -37,6 +37,8 @@ CHAT_WEB_SEARCH = os.getenv("CHAT_WEB_SEARCH", "on").lower() != "off"
 MAX_TOOL_ROUNDS = 6
 
 logging.basicConfig(level=logging.INFO)
+# httpx logs full request addresses, and the SerpApi one has my key in it
+logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("waymark")
 
 _client = None

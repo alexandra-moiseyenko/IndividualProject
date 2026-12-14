@@ -33,6 +33,9 @@ log = logging.getLogger("waymark.search")
 
 SERPAPI_URL = "https://serpapi.com/search.json"
 CACHE_SECONDS = 6 * 60 * 60
+# Without a limit the model can keep searching for minutes, which is slow and costs more
+MAX_WEB_SEARCHES = {"things": 5, "guide": 6}
+WEB_TIMEOUT_SECONDS = 90
 _cache: dict[str, tuple[float, dict]] = {}
 
 
@@ -499,7 +502,9 @@ Rules:
   pick a sensible mix for a first visit: a couple of big sights, something free, one food or
   local experience and one day trip if the trip is long enough.
 - Take their chat notes into account (things they said they want or don't want).
-- Prices in pounds per person. Use null when you can't find a price. Don't guess.
+- Prices in pounds per person. Look for the price on the booking page (GetYourGuide, Viator,
+  Tripadvisor) and convert from euros or dollars if needed. Use null only when no price is
+  shown anywhere. Free things are 0.
 - book_url must be a page you actually found where it can be booked or read about.
 
 Answer only with JSON, no other text:
@@ -574,10 +579,12 @@ def trip_brief(req: SearchRequest) -> str:
 def web_guide(kind: str, req: SearchRequest, client_fn, model: str, effort: str) -> dict:
     prompt, sites = (THINGS_PROMPT, ATTRACTION_SITES) if kind == "things" else (GUIDE_PROMPT, GUIDE_SITES)
     extra = {"reasoning": {"effort": effort}} if effort else {}
-    response = client_fn().responses.create(
+    most = MAX_WEB_SEARCHES[kind]
+    response = client_fn().with_options(timeout=WEB_TIMEOUT_SECONDS, max_retries=0).responses.create(
         model=model,
-        instructions=prompt,
+        instructions=f"{prompt}\n\nUse at most {most} searches, then write the answer from what you found.",
         input=trip_brief(req),
+        max_tool_calls=most,
         tools=[
             {
                 "type": "web_search",
