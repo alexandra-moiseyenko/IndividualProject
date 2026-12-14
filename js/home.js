@@ -7,6 +7,7 @@ import { buildPlan, parseDate, toIso } from "./planner.js";
 import { setupIntroChat } from "./intro-chat.js";
 
 const form = document.getElementById("trip-form");
+const originInput = document.getElementById("origin");
 const destinationInput = document.getElementById("destination");
 const cityList = document.getElementById("city-list");
 const startInput = document.getElementById("start");
@@ -38,10 +39,13 @@ function rememberCities(cities) {
 rememberCities(Object.entries(DESTINATIONS).map(([key, d]) => ({ key, name: d.name, country: d.country, label: `${d.name}, ${d.country}`, centre: d.centre, sample: true })));
 destinationInput.value = "Lisbon, Portugal";
 
-function sizeDestinationBox() {
-  destinationInput.style.width = `${Math.max(5, Math.min(destinationInput.value.length + 3, 24))}ch`;
+function sizeBox(input) {
+  input.style.width = `${Math.max(5, Math.min(input.value.length + 3, 24))}ch`;
 }
+const sizeDestinationBox = () => sizeBox(destinationInput);
 sizeDestinationBox();
+sizeBox(originInput);
+originInput.addEventListener("input", () => sizeBox(originInput));
 
 let searchTimer = null;
 destinationInput.addEventListener("input", () => {
@@ -98,6 +102,10 @@ updateSurveyText();
 
 // The intro chat fills in the sentence through this
 function fillTrip(fields) {
+  if (fields.origin) {
+    originInput.value = fields.origin;
+    sizeBox(originInput);
+  }
   if (fields.destinationLabel) {
     destinationInput.value = fields.destinationLabel;
     sizeDestinationBox();
@@ -124,6 +132,7 @@ function validate(data) {
   if (data.end < data.start) return "The last day needs to be on or after the first day.";
   if (!(data.travellers >= 1)) return "Enter at least 1 traveller.";
   if (!(data.budget >= 50)) return "Enter a budget of at least £50.";
+  if (!data.origin) return "Type where you're travelling from.";
   return "";
 }
 
@@ -135,6 +144,7 @@ form.addEventListener("submit", async (event) => {
     travellers: Number(travellersInput.value),
     budget: Number(budgetInput.value),
     surveyOn: surveySwitch.checked,
+    origin: originInput.value.trim(),
   };
 
   const problem = validate(data);
@@ -162,7 +172,9 @@ form.addEventListener("submit", async (event) => {
     return;
   }
 
-  const trip = { id: newId(), ...data, prefs: null, plans: [], activePlan: 0, createdAt: new Date().toISOString() };
+  // anything they told the home page chat goes along to the search
+  const notes = JSON.parse(sessionStorage.getItem("tt.introNotes") || "[]");
+  const trip = { id: newId(), ...data, notes, prefs: null, plans: [], activePlan: 0, createdAt: new Date().toISOString() };
   if (!trip.surveyOn) trip.plans = [buildPlan(trip)];
   saveTrip(trip);
   setCurrentTripId(trip.id);

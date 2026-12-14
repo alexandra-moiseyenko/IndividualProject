@@ -7,6 +7,7 @@ import { getTrip, saveTrip, getCurrentTripId } from "./store.js";
 import { checkPlan, alternatives, buildPlan, parseDate, toClock } from "./planner.js";
 import { getForecast, weatherLabel } from "./api.js";
 import { setupChat } from "./chat.js";
+import { setupResults, searchSummary } from "./results.js";
 
 const trip = getTrip(getCurrentTripId());
 if (!trip || !trip.plans.length) {
@@ -115,6 +116,8 @@ export const actions = {
         stops: d.stops.map((s) => ({ ...brief(s.place), start: toClock(s.start), end: toClock(s.end), flags: s.flags })),
       })),
       candidates: dest.places.filter((p) => !inPlan.has(p.id)).slice(0, 60).map(brief),
+      flying_from: trip.origin || "London",
+      search_results: searchSummary(trip),
     };
   },
 
@@ -415,6 +418,7 @@ async function loadWeather() {
   const days = plan().days;
   state.forecast = await getForecast(dest.centre, days[0].date, days[days.length - 1].date);
   render();
+  results.rerenderWeather();
 }
 
 // ---------- main render ----------
@@ -432,6 +436,7 @@ function render() {
 }
 
 const chat = setupChat(actions);
+const results = setupResults({ trip, dest, save: () => saveTrip(trip), forecast: () => state.forecast });
 setupMap();
 render();
 loadWeather();

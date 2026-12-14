@@ -191,6 +191,7 @@ export function setupIntroChat({ fillTrip, resolveCity, rememberCities, submit }
         fillTrip({ destinationLabel: city.label });
       }
     }
+    if (trip.origin) fillTrip({ origin: trip.origin });
     if (trip.start) known.start = trip.start;
     if (trip.travellers) known.travellers = trip.travellers;
     if (trip.budget) known.budget = trip.budget;
@@ -199,7 +200,15 @@ export function setupIntroChat({ fillTrip, resolveCity, rememberCities, submit }
     showSuggestions(ready ? [{ label: "Continue", action: () => submit() }] : []);
   }
 
+  // Keeps what they typed, so the search on the next page can take it into account
+  function keepNote(text) {
+    const notes = JSON.parse(sessionStorage.getItem("tt.introNotes") || "[]");
+    notes.push(text.slice(0, 300));
+    sessionStorage.setItem("tt.introNotes", JSON.stringify(notes.slice(-6)));
+  }
+
   async function handle(text) {
+    keepNote(text);
     say(text, "me");
     input.value = "";
     input.disabled = true;

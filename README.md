@@ -12,13 +12,14 @@ python -m http.server 5500
 
 Then open http://localhost:5500/home.html. The Live Server extension in VS Code works too.
 
-## Running the backend (AI chat)
+## Running the backend (AI chat and search)
 
-The chat on both pages talks to a small FastAPI server in `backend/`, which holds the OpenAI key so it never reaches the browser. Without it running, the chats fall back to simple rules.
+The chats and the results tabs talk to a small FastAPI server in `backend/`, which holds the API keys so they never reach the browser. Without it running, the chats fall back to simple rules and the results tabs say the server is needed.
 
 1. Create an API key at https://platform.openai.com/api-keys (the account needs some credit).
-2. Copy `backend/.env.example` to `backend/.env` and paste the key after `OPENAI_API_KEY=`. `.env` is in `.gitignore`, so it won't be committed.
-3. In a terminal with Python (on my PC that's Anaconda's `python.exe`):
+2. Create a free SerpApi account at https://serpapi.com and copy the key from the dashboard. The free plan gives 250 searches a month, and each new trip uses 2 (one for flights, one for hotels).
+3. Copy `backend/.env.example` to `backend/.env` and paste the keys after `OPENAI_API_KEY=` and `SERPAPI_KEY=`. `.env` is in `.gitignore`, so it won't be committed.
+4. In a terminal with Python (on my PC that's Anaconda's `python.exe`):
 
 ```
 cd backend
@@ -26,11 +27,20 @@ python -m pip install -r requirements.txt
 python -m uvicorn main:app --reload --port 8000
 ```
 
-4. Start the front end on port 5500 (Live Server or `python -m http.server 5500`) in a second terminal. The backend only accepts requests from that port. http://localhost:8000/api/health should show `{"ok": true}`.
+5. Start the front end on port 5500 (Live Server or `python -m http.server 5500`) in a second terminal. The backend only accepts requests from that port. http://localhost:8000/api/health should show `{"ok": true}`.
 
 How it works: the browser sends the message, the last few chat turns and the current trip (days, stops, costs and the places not yet in the plan). The model replies and can call functions to fill in the trip form (home page) or to add, remove, swap and move stops (workspace). The server checks every function call against the trip before anything changes, and the browser checks again before applying it, so the AI can't add places that aren't in the list or edit days that don't exist. Survey answers are only sent when the survey is switched on, so the two study versions use the same model with and without preferences.
 
-The model is set in `backend/.env` (`MODEL`, default `gpt-6.3-astra`). `REASONING_EFFORT` is optional.
+The model is set in `backend/.env` (`MODEL`, default `gpt-6.3-astra`). `REASONING_EFFORT` is optional. The chat can also search the web, so it can answer general travel questions (getting around, what's on, entry rules). `CHAT_WEB_SEARCH=off` turns that off.
+
+## Results tabs
+
+When the workspace opens it starts three searches at the same time, and each tab fills in when its answer comes back:
+
+- **Flights and hotels** uses SerpApi to get Google Flights and Google Hotels results in pounds. Google already compares Booking.com, Expedia, Trip.com and the airlines, which is the closest I can get to searching those sites, because Skyscanner and Booking.com don't give API access to students and scraping them is against their terms. Anything that can't fit in the budget next to the cheapest option for the other half is removed in code. The "best fit" pairs a flight and a hotel and checks there is still about £30 per person per day left for food, transport and tickets. Every result also links to Skyscanner, Expedia and Booking.com with the dates and travellers filled in. Airport codes for common cities are in `search.py`; for any other city a short AI call looks them up.
+- **Things to do** and **Good to know** use the OpenAI web search tool, limited to sites where travellers review things (Tripadvisor, GetYourGuide, Viator, Reddit, Wikivoyage, gov.uk, Seat61 and a few others). Activities priced over about a third of the activities budget are removed in code. The weather on Good to know comes from the Open-Meteo forecast, with the usual weather for the month when the forecast isn't out yet.
+
+Preferences are only sent when the survey is on, and the last few chat messages are sent as notes, so what the traveller says in chat is taken into account. Results are saved with the trip and cached on the server for 6 hours, so reopening a trip doesn't use up searches. "Search again" runs the open tab again.
 
 ## Pages
 
@@ -50,11 +60,13 @@ js/planner.js        ranking, building a plan, timings, costs and the rule check
 js/store.js          saves guest trips in localStorage
 js/api.js            Open-Meteo forecast and the call to my FastAPI server
 js/chat.js           side chat, with simple local commands when the server is offline
+js/results.js        the flights and hotels, things to do and good to know tabs
 js/home.js           trip form and saved trips list
 js/survey.js         survey form
 js/workspace.js      draws the workspace and handles edits
 backend/main.py      FastAPI server: AI chat, tools and the checks on tool calls
-backend/.env.example copy to .env and add the OpenAI key
+backend/search.py    flights and hotels (SerpApi), things to do and tips (web search), budget filtering
+backend/.env.example copy to .env and add the OpenAI and SerpApi keys
 ```
 
 ## What is real and what is a placeholder

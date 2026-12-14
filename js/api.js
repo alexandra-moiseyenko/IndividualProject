@@ -60,14 +60,14 @@ export function weatherLabel(code) {
   return "Storms";
 }
 
-// Sends a chat message to my FastAPI server, which holds the AI key.
+// Posts to my FastAPI server, which holds the API keys.
 // Returns { data } on success, { offline: true } if the server isn't running,
-// or { error } with the server's explanation if the AI call failed.
-export async function sendChat(payload) {
+// or { error } with the server's explanation if the call failed.
+async function postApi(path, payload, timeoutMs) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 90000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(`${CONFIG.apiBase}/chat`, {
+    const res = await fetch(`${CONFIG.apiBase}${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -77,9 +77,14 @@ export async function sendChat(payload) {
     if (!res.ok) return { error: body.detail || `The server returned an error (${res.status}).` };
     return { data: body };
   } catch (err) {
-    if (err.name === "AbortError") return { error: "The assistant took too long to answer. Try again." };
+    if (err.name === "AbortError") return { error: "This took too long to answer. Try again." };
     return { offline: true };
   } finally {
     clearTimeout(timer);
   }
 }
+
+export const sendChat = (payload) => postApi("/chat", payload, 90000);
+
+// kind is "stay" (flights and hotels), "things" or "guide"
+export const searchTrip = (kind, payload) => postApi(`/search/${kind}`, payload, 150000);

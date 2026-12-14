@@ -27,9 +27,16 @@
     </div>
   </header>
 
+  <nav class="view-tabs" role="tablist" aria-label="Sections" id="view-tabs">
+    <button type="button" role="tab" data-view="plan" aria-selected="true">Itinerary</button>
+    <button type="button" role="tab" data-view="stay" aria-selected="false">Flights and hotels <span class="view-tabs__state" id="state-stay"></span></button>
+    <button type="button" role="tab" data-view="things" aria-selected="false">Things to do <span class="view-tabs__state" id="state-things"></span></button>
+    <button type="button" role="tab" data-view="guide" aria-selected="false">Good to know <span class="view-tabs__state" id="state-guide"></span></button>
+  </nav>
+
   <div class="plan-tabs" role="tablist" aria-label="Plans" id="plan-tabs"></div>
 
-  <div class="ws-grid">
+  <div class="ws-grid" id="ws-grid">
     <section class="itinerary" id="itinerary" aria-label="Itinerary">
       <div class="day-tabs" role="tablist" aria-label="Days" id="day-tabs"></div>
       <div class="stops-scroll">
@@ -48,6 +55,19 @@
       <div id="map"></div>
       <div class="map-fallback" id="map-fallback" hidden>
         <p>The map couldn't load. Your itinerary still works and you can keep editing it.</p>
+      </div>
+    </section>
+
+    <section class="results" id="results" aria-live="polite" hidden>
+      <div class="results__inner">
+        <div class="results__head">
+          <div>
+            <h2 id="results-title"></h2>
+            <p class="hint" id="results-sub"></p>
+          </div>
+          <button class="button button--small button--quiet" type="button" id="results-refresh">Search again</button>
+        </div>
+        <div id="results-body"></div>
       </div>
     </section>
 

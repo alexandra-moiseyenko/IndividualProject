@@ -7,6 +7,9 @@ here against the trip before passing it back, so the model can't add a place tha
 isn't in the list or edit a day that doesn't exist. The browser then applies the
 checked changes and redraws the plan.
 
+The search endpoints for the results tabs (flights and hotels, things to do, good to know)
+are in search.py.
+
 Run it from this folder with:
     uvicorn main:app --reload --port 8000
 """
@@ -24,8 +27,13 @@ from pydantic import BaseModel, Field
 
 load_dotenv()
 
+import search  # noqa: E402  (reads the .env values loaded above)
+
 MODEL = os.getenv("MODEL", "gpt-6.3-astra")
 EFFORT = os.getenv("REASONING_EFFORT", "")  # optional: none, low, medium, high
+SEARCH_MODEL = os.getenv("SEARCH_MODEL") or MODEL
+# the chat can look things up on the web; set CHAT_WEB_SEARCH=off to stop it
+CHAT_WEB_SEARCH = os.getenv("CHAT_WEB_SEARCH", "on").lower() != "off"
 MAX_TOOL_ROUNDS = 6
 
 logging.basicConfig(level=logging.INFO)
@@ -76,9 +84,12 @@ class ChatRequest(BaseModel):
 
 INTAKE_PROMPT = """You are the trip planning assistant on Waymark, a travel planning website.
 On this page you help the traveller describe their trip so the website can fill in the trip form.
+You can also answer any travel question they have, like where to go in May or how long to spend
+somewhere. Use web search for anything that changes (prices, rules, events) and say which site
+it came from in a few words.
 
-The form needs: destination (a city or town anywhere in the world), first day, last day,
-number of travellers and a total budget in pounds.
+The form needs: where they are flying from (default London), destination (a city or town anywhere
+in the world), first day, last day, number of travellers and a total budget in pounds.
 
 Whenever the traveller gives you any of these, call set_trip_details with what you know,
 using ISO dates (YYYY-MM-DD). Work out dates from what they say, using today's date from the
@@ -93,11 +104,19 @@ WORKSPACE_PROMPT = """You are the trip planning assistant on Waymark, a travel p
 The traveller is looking at their itinerary and you can change it with tools.
 
 The context gives you the trip, the day they have open, each day's stops with place ids,
-times and costs, and the candidate places that are not in the plan yet.
+times and costs, the candidate places that are not in the plan yet, and (if the search has run)
+the flights, hotels and things to do shown on the results tabs.
+
+You can also answer any travel question about the trip or the place: getting around, food,
+what to pack, whether a hotel is in a good area, and so on. Use web search for facts that change
+(prices, opening times, entry rules, strikes, events) and say which site it came from in a few words.
+Prefer sites like Tripadvisor, Booking.com, Skyscanner, Expedia, Reddit, Wikivoyage and gov.uk.
+Never suggest anything over their budget.
 
 Rules:
-- Only use place ids from the context. Never invent a place. If they ask for something that
-  isn't in the candidate list, say you don't have it in your list for this city yet.
+- Only use place ids from the context when changing the plan. Never invent a place id. If they
+  want something added that isn't in the candidate list, say you can't add it to the plan yet,
+  but you can still tell them about it.
 - Unless they name a day, changes apply to the day they have open.
 - Days are numbered from 1, as the traveller sees them.
 - Keep within their budget where you can and mention it if a change pushes them over.
@@ -118,6 +137,7 @@ INTAKE_TOOLS = [
         "input_schema": {
             "type": "object",
             "properties": {
+                "origin": {"type": "string", "description": "Where they are flying from, a city or town"},
                 "destination": {"type": "string", "description": "City or town, with country if known"},
                 "start": {"type": "string", "description": "First day, YYYY-MM-DD"},
                 "end": {"type": "string", "description": "Last day, YYYY-MM-DD"},
@@ -182,10 +202,14 @@ WORKSPACE_TOOLS = [
 
 
 def as_functions(tools: list[dict]) -> list[dict]:
+    """Tool definitions in the shape the Responses API wants."""
     return [
-        {"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}}
+        {"type": "function", "name": t["name"], "description": t["description"], "parameters": t["input_schema"], "strict": False}
         for t in tools
     ]
+
+
+WEB_SEARCH_TOOL = {"type": "web_search", "search_context_size": "low", "user_location": {"type": "approximate", "country": "GB"}}
 
 
 # ---------- checking tool calls ----------
@@ -258,7 +282,7 @@ class PlanChecker:
         raise ValueError(f"Unknown tool {name}.")
 
 
-TRIP_FIELDS = {"destination", "start", "end", "travellers", "budget"}
+TRIP_FIELDS = {"origin", "destination", "start", "end", "travellers", "budget"}
 
 
 def check_trip_details(args: dict) -> dict:
@@ -274,73 +298,128 @@ def check_trip_details(args: dict) -> dict:
 # ---------- the chat endpoint ----------
 
 
-def build_messages(req: ChatRequest, system: str) -> list[dict]:
-    messages: list[dict] = [{"role": "system", "content": system}]
+def build_input(req: ChatRequest) -> list[dict]:
+    items: list[dict] = []
     for turn in req.history[-12:]:
         if turn.text.strip():
-            messages.append({"role": "assistant" if turn.role == "bot" else "user", "content": turn.text})
-    messages.append({"role": "user", "content": "Current trip state:\n" + json.dumps(req.context, ensure_ascii=False)})
-    messages.append({"role": "user", "content": req.message})
-    return messages
+            items.append({"role": "assistant" if turn.role == "bot" else "user", "content": turn.text})
+    items.append({"role": "user", "content": "Current trip state:\n" + json.dumps(req.context, ensure_ascii=False)})
+    items.append({"role": "user", "content": req.message})
+    return items
+
+
+def explain_ai_error(err: Exception) -> HTTPException:
+    if isinstance(err, openai.AuthenticationError):
+        return HTTPException(status_code=500, detail="The OpenAI key is wrong or has been revoked. Check backend/.env.")
+    if isinstance(err, openai.RateLimitError):
+        return HTTPException(status_code=503, detail="The AI service is busy or your OpenAI credit has run out. Try again later.")
+    if isinstance(err, openai.APIStatusError):
+        log.error("AI error %s: %s", err.status_code, err.message)
+        return HTTPException(status_code=502, detail="The AI service returned an error. Try again.")
+    return HTTPException(status_code=503, detail="Couldn't reach the AI service. Check your internet connection.")
 
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "model": MODEL}
+    return {"ok": True, "model": MODEL, "search_key": bool(os.getenv("SERPAPI_KEY"))}
+
+
+def run_chat(req: ChatRequest, web: bool) -> dict:
+    intake = req.stage == "intake"
+    tools = as_functions(INTAKE_TOOLS if intake else WORKSPACE_TOOLS)
+    if web:
+        tools.append(WEB_SEARCH_TOOL)
+    checker = None if intake else PlanChecker(req.context)
+    trip_details: dict = {}
+    extra = {"reasoning": {"effort": EFFORT}} if EFFORT else {}
+    client = get_client()
+
+    response = client.responses.create(
+        model=MODEL,
+        instructions=INTAKE_PROMPT if intake else WORKSPACE_PROMPT,
+        input=build_input(req),
+        tools=tools,
+        **extra,
+    )
+    for _ in range(MAX_TOOL_ROUNDS):
+        calls = [item for item in response.output if item.type == "function_call"]
+        if not calls:
+            return {
+                "reply": (response.output_text or "").strip() or "Done.",
+                "actions": checker.actions if checker else [],
+                "trip": trip_details or None,
+            }
+
+        outputs = []
+        for call in calls:
+            try:
+                args = json.loads(call.arguments or "{}")
+                if intake:
+                    trip_details.update(check_trip_details(args))
+                    result = "Form updated: " + json.dumps(trip_details)
+                else:
+                    result = checker.apply(call.name, args)
+            except (ValueError, json.JSONDecodeError) as err:
+                log.info("Rejected %s %s: %s", call.name, call.arguments, err)
+                result = f"Not done: {err}"
+            outputs.append({"type": "function_call_output", "call_id": call.call_id, "output": result})
+
+        response = client.responses.create(
+            model=MODEL,
+            instructions=INTAKE_PROMPT if intake else WORKSPACE_PROMPT,
+            previous_response_id=response.id,
+            input=outputs,
+            tools=tools,
+            **extra,
+        )
+
+    return {
+        "reply": "I made some changes but ran out of steps. Check the plan and ask again if something is missing.",
+        "actions": checker.actions if checker else [],
+        "trip": trip_details or None,
+    }
 
 
 @app.post("/api/chat")
 def chat(req: ChatRequest):
-    intake = req.stage == "intake"
-    system = INTAKE_PROMPT if intake else WORKSPACE_PROMPT
-    tools = as_functions(INTAKE_TOOLS if intake else WORKSPACE_TOOLS)
-    checker = None if intake else PlanChecker(req.context)
-    trip_details: dict = {}
-    messages = build_messages(req, system)
-    extra = {"reasoning_effort": EFFORT} if EFFORT else {}
-    client = get_client()
-
     try:
-        for _ in range(MAX_TOOL_ROUNDS):
-            response = client.chat.completions.create(model=MODEL, messages=messages, tools=tools, **extra)
-            message = response.choices[0].message
+        try:
+            return run_chat(req, web=CHAT_WEB_SEARCH)
+        except openai.BadRequestError as err:
+            if not CHAT_WEB_SEARCH:
+                raise
+            # some smaller models don't take web search with tools, so try once without it
+            log.warning("Chat with web search failed (%s), trying without it", err.message)
+            return run_chat(req, web=False)
+    except openai.OpenAIError as err:
+        raise explain_ai_error(err)
 
-            if getattr(message, "refusal", None):
-                return {"reply": "I can't help with that one. Try asking about your trip in a different way.", "actions": []}
 
-            if not message.tool_calls:
-                return {
-                    "reply": (message.content or "").strip() or "Done.",
-                    "actions": checker.actions if checker else [],
-                    "trip": trip_details or None,
-                }
+# ---------- the results tabs ----------
 
-            messages.append(message.model_dump(exclude_none=True))
-            for call in message.tool_calls:
-                try:
-                    args = json.loads(call.function.arguments or "{}")
-                    if intake:
-                        trip_details.update(check_trip_details(args))
-                        result = "Form updated: " + json.dumps(trip_details)
-                    else:
-                        result = checker.apply(call.function.name, args)
-                except (ValueError, json.JSONDecodeError) as err:
-                    log.info("Rejected %s %s: %s", call.function.name, call.function.arguments, err)
-                    result = f"Not done: {err}"
-                messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
 
-        return {
-            "reply": "I made some changes but ran out of steps. Check the plan and ask again if something is missing.",
-            "actions": checker.actions if checker else [],
-            "trip": trip_details or None,
-        }
+def _search(make):
+    try:
+        return make()
+    except search.SearchError as err:
+        raise HTTPException(status_code=422, detail=str(err))
+    except openai.OpenAIError as err:
+        raise explain_ai_error(err)
 
-    except openai.AuthenticationError:
-        raise HTTPException(status_code=500, detail="The OpenAI key is wrong or has been revoked. Check backend/.env.")
-    except openai.RateLimitError:
-        raise HTTPException(status_code=503, detail="The AI service is busy or your OpenAI credit has run out. Try again later.")
-    except openai.APIStatusError as err:
-        log.error("AI error %s: %s", err.status_code, err.message)
-        raise HTTPException(status_code=502, detail="The AI service returned an error. Try again.")
-    except openai.APIConnectionError:
-        raise HTTPException(status_code=503, detail="Couldn't reach the AI service. Check your internet connection.")
+
+@app.post("/api/search/stay")
+def search_stay(req: search.SearchRequest):
+    """Flights and hotels, within budget."""
+    return _search(lambda: search.cached(search.cache_key("stay", req), req.refresh, lambda: search.search_stay(req, get_client, SEARCH_MODEL)))
+
+
+@app.post("/api/search/things")
+def search_things(req: search.SearchRequest):
+    """Attractions, tours and day trips."""
+    return _search(lambda: search.cached(search.cache_key("things", req), req.refresh, lambda: search.web_guide("things", req, get_client, SEARCH_MODEL, EFFORT)))
+
+
+@app.post("/api/search/guide")
+def search_guide(req: search.SearchRequest):
+    """Getting around, money, weather and tips."""
+    return _search(lambda: search.cached(search.cache_key("guide", req), req.refresh, lambda: search.web_guide("guide", req, get_client, SEARCH_MODEL, EFFORT)))

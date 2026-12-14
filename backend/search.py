@@ -1,0 +1,623 @@
+"""Search for the three results tabs on the workspace.
+
+Flights and hotels come from SerpApi, which returns Google Flights and Google Hotels
+results as JSON. I picked it because Skyscanner and Booking.com don't give students API
+access, and scraping them breaks their terms. Google already compares most of the big
+sites (Booking.com, Expedia, Trip.com and the airlines), so the prices are close to what
+the traveller would find themselves. Each result also gets prefilled links to Skyscanner,
+Expedia and Booking.com so they can check and book there.
+
+Things to do and the "good to know" tab use the OpenAI web search tool, limited to sites
+where travellers review and recommend things (Tripadvisor, GetYourGuide, Reddit and so on).
+
+Everything over budget is removed in code, not left to the model.
+Results are cached for a few hours so reloading the page doesn't use up searches.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+from urllib.parse import quote, urlencode
+
+import httpx
+import openai
+from pydantic import BaseModel, Field
+
+log = logging.getLogger("waymark.search")
+
+SERPAPI_URL = "https://serpapi.com/search.json"
+CACHE_SECONDS = 6 * 60 * 60
+_cache: dict[str, tuple[float, dict]] = {}
+
+
+class SearchRequest(BaseModel):
+    destination: str = Field(min_length=1, max_length=120)
+    country: str | None = Field(default=None, max_length=80)
+    origin: str = Field(default="London", min_length=1, max_length=120)
+    start: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    end: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    travellers: int = Field(ge=1, le=20)
+    budget: int = Field(ge=1, le=1_000_000)
+    preferences: dict | None = None
+    notes: list[str] = Field(default=[], max_length=12)
+    refresh: bool = False
+
+
+class SearchError(Exception):
+    """A problem I can explain to the traveller."""
+
+
+# ---------- small helpers ----------
+
+
+def cached(key: str, refresh: bool, make):
+    now = time.time()
+    if not refresh and key in _cache and now - _cache[key][0] < CACHE_SECONDS:
+        return _cache[key][1]
+    value = make()
+    _cache[key] = (now, value)
+    return value
+
+
+def cache_key(kind: str, req: SearchRequest) -> str:
+    data = req.model_dump(exclude={"refresh"})
+    return kind + ":" + json.dumps(data, sort_keys=True)
+
+
+def nights(req: SearchRequest) -> int:
+    return (date.fromisoformat(req.end) - date.fromisoformat(req.start)).days
+
+
+def days(req: SearchRequest) -> int:
+    return nights(req) + 1
+
+
+def place_name(req: SearchRequest) -> str:
+    return f"{req.destination}, {req.country}" if req.country else req.destination
+
+
+def safe_url(url) -> str | None:
+    return url if isinstance(url, str) and url.startswith("https://") else None
+
+
+def check_dates(req: SearchRequest):
+    start = date.fromisoformat(req.start)
+    if start < date.today():
+        raise SearchError("The trip starts in the past, so there's nothing to book.")
+    if (start - date.today()).days > 330:
+        raise SearchError("Flights and hotels can only be searched up to about 11 months ahead.")
+    if req.end < req.start:
+        raise SearchError("The last day is before the first day.")
+
+
+def serpapi(params: dict) -> dict:
+    key = os.getenv("SERPAPI_KEY")
+    if not key:
+        raise SearchError("No SerpApi key found. Add SERPAPI_KEY to backend/.env and restart the server.")
+    try:
+        res = httpx.get(SERPAPI_URL, params={**params, "api_key": key}, timeout=40)
+    except httpx.HTTPError as err:
+        log.warning("SerpApi request failed: %s", err)
+        raise SearchError("Couldn't reach the flight and hotel search. Check your internet connection.")
+    try:
+        body = res.json()
+    except ValueError:
+        body = {}
+    if res.status_code == 401:
+        raise SearchError("The SerpApi key is wrong. Check SERPAPI_KEY in backend/.env.")
+    if res.status_code == 429:
+        raise SearchError("The SerpApi search limit has been reached for this month.")
+    if res.status_code >= 400 or body.get("error"):
+        message = str(body.get("error", ""))
+        log.warning("SerpApi %s: %s", res.status_code, message)
+        if "hasn't returned any results" in message:
+            return {}
+        raise SearchError("The flight and hotel search returned an error. Try again in a minute.")
+    return body
+
+
+# ---------- airports ----------
+
+# Common UK departure points, so most searches don't need an extra AI call
+KNOWN_AIRPORTS = {
+    "london": ["LHR", "LGW", "STN", "LTN"],
+    "manchester": ["MAN"],
+    "birmingham": ["BHX"],
+    "bristol": ["BRS"],
+    "edinburgh": ["EDI"],
+    "glasgow": ["GLA"],
+    "liverpool": ["LPL"],
+    "leeds": ["LBA"],
+    "newcastle": ["NCL"],
+    "belfast": ["BFS", "BHD"],
+    "lisbon": ["LIS"],
+    "barcelona": ["BCN"],
+    "rome": ["FCO", "CIA"],
+    "paris": ["CDG", "ORY"],
+    "new york": ["JFK", "EWR", "LGA"],
+    "tokyo": ["HND", "NRT"],
+}
+
+
+def airports_for(city: str, country: str | None, client_fn, model: str) -> list[str]:
+    plain = city.split(",")[0].strip().lower()
+    if plain in KNOWN_AIRPORTS:
+        return KNOWN_AIRPORTS[plain]
+
+    def ask():
+        response = client_fn().chat.completions.create(
+            model=model,
+            messages=[
+                {
+                    "role": "system",
+                    "content": "Give the IATA codes of the main passenger airports that serve a city, "
+                    "nearest or busiest first, at most 3. If the city has no airport, give the nearest "
+                    'useful ones. Answer only with JSON like {"airports": ["LIS"]}.',
+                },
+                {"role": "user", "content": f"{city}{', ' + country if country else ''}"},
+            ],
+            response_format={"type": "json_object"},
+        )
+        data = json.loads(response.choices[0].message.content or "{}")
+        codes = [c.strip().upper() for c in data.get("airports", []) if isinstance(c, str)]
+        return {"codes": [c for c in codes if re.fullmatch(r"[A-Z]{3}", c)][:3]}
+
+    codes = cached(f"airports:{plain}:{country}", False, ask)["codes"]
+    if not codes:
+        raise SearchError(f"I couldn't find an airport for {city}.")
+    return codes
+
+
+# ---------- links to the booking sites ----------
+
+
+def flight_links(origin: list[str], dest: list[str], req: SearchRequest) -> list[dict]:
+    o, d = origin[0], dest[0]
+    s, e = date.fromisoformat(req.start), date.fromisoformat(req.end)
+    # Skyscanner has a code for all London airports together
+    sky_from = "lond" if o in KNOWN_AIRPORTS["london"] else o.lower()
+    sky = f"https://www.skyscanner.net/transport/flights/{sky_from}/{d.lower()}/{s:%y%m%d}/{e:%y%m%d}/?adultsv2={req.travellers}&currency=GBP"
+    expedia = (
+        "https://www.expedia.co.uk/Flights-Search?trip=roundtrip"
+        f"&leg1=from:{o},to:{d},departure:{s:%d/%m/%Y}TANYT"
+        f"&leg2=from:{d},to:{o},departure:{e:%d/%m/%Y}TANYT"
+        f"&passengers=adults:{req.travellers}&mode=search"
+    )
+    return [{"site": "Skyscanner", "url": sky}, {"site": "Expedia", "url": expedia}]
+
+
+def hotel_links(req: SearchRequest) -> list[dict]:
+    where = place_name(req)
+    booking = "https://www.booking.com/searchresults.en-gb.html?" + urlencode(
+        {"ss": where, "checkin": req.start, "checkout": req.end, "group_adults": req.travellers, "no_rooms": 1, "selected_currency": "GBP"}
+    )
+    expedia = "https://www.expedia.co.uk/Hotel-Search?" + urlencode(
+        {"destination": where, "startDate": req.start, "endDate": req.end, "adults": req.travellers}
+    )
+    return [{"site": "Booking.com", "url": booking}, {"site": "Expedia", "url": expedia}]
+
+
+def hotel_booking_link(name: str, req: SearchRequest) -> str:
+    return "https://www.booking.com/searchresults.en-gb.html?" + urlencode(
+        {"ss": f"{name}, {req.destination}", "checkin": req.start, "checkout": req.end, "group_adults": req.travellers, "selected_currency": "GBP"}
+    )
+
+
+# ---------- flights ----------
+
+
+def clock(text: str | None) -> str:
+    # SerpApi gives "2027-04-03 07:25"
+    return text[-5:] if text else ""
+
+
+def search_flights(req: SearchRequest, client_fn, model: str) -> dict:
+    origin = airports_for(req.origin, None, client_fn, model)
+    dest = airports_for(req.destination, req.country, client_fn, model)
+    links = flight_links(origin, dest, req)
+    if set(origin) & set(dest):
+        return {"options": [], "links": [], "note": "You're starting in the same place, so there are no flights to search."}
+
+    body = serpapi(
+        {
+            "engine": "google_flights",
+            "departure_id": ",".join(origin),
+            "arrival_id": ",".join(dest),
+            "outbound_date": req.start,
+            "return_date": req.end,
+            "type": 1,
+            "adults": req.travellers,
+            "currency": "GBP",
+            "gl": "uk",
+            "hl": "en-GB",
+        }
+    )
+
+    options = []
+    for item in (body.get("best_flights") or []) + (body.get("other_flights") or []):
+        legs = item.get("flights") or []
+        price = item.get("price")
+        if not legs or not isinstance(price, (int, float)):
+            continue
+        first, last = legs[0], legs[-1]
+        airlines = sorted({leg.get("airline", "") for leg in legs if leg.get("airline")})
+        options.append(
+            {
+                "price": price,
+                "airlines": airlines,
+                "logo": safe_url(item.get("airline_logo") or first.get("airline_logo")),
+                "from_airport": first.get("departure_airport", {}).get("id"),
+                "to_airport": last.get("arrival_airport", {}).get("id"),
+                "departs": clock(first.get("departure_airport", {}).get("time")),
+                "arrives": clock(last.get("arrival_airport", {}).get("time")),
+                "minutes": item.get("total_duration"),
+                "stops": len(legs) - 1,
+                "flight_numbers": [leg.get("flight_number") for leg in legs if leg.get("flight_number")],
+            }
+        )
+
+    insights = body.get("price_insights") or {}
+    return {
+        "options": options,
+        "links": links,
+        "google_url": safe_url((body.get("search_metadata") or {}).get("google_flights_url")),
+        "typical_range": insights.get("typical_price_range"),
+        "price_level": insights.get("price_level"),
+        "airports": {"from": origin, "to": dest},
+    }
+
+
+def rank_flights(options: list[dict], limit: int) -> list[dict]:
+    """Sorts by a mix of price, time and changes, and labels the cheapest and quickest."""
+    if not options:
+        return []
+    cheapest = min(o["price"] for o in options)
+    quickest = min(o["minutes"] or 10_000 for o in options)
+    for o in options:
+        minutes = o["minutes"] or quickest * 2
+        o["score"] = (o["price"] / cheapest) + 0.5 * (minutes / quickest) + 0.25 * o["stops"]
+        o["labels"] = []
+        if o["price"] == cheapest:
+            o["labels"].append("Cheapest")
+        if o["minutes"] == quickest:
+            o["labels"].append("Quickest")
+        if o["stops"] == 0:
+            o["labels"].append("Direct")
+    ranked = sorted(options, key=lambda o: o["score"])
+    ranked[0]["labels"].insert(0, "Best overall")
+    for o in ranked:
+        o.pop("score", None)
+    return ranked[:limit]
+
+
+# ---------- hotels ----------
+
+
+def search_hotels(req: SearchRequest) -> dict:
+    n = nights(req)
+    links = hotel_links(req)
+    if n < 1:
+        return {"options": [], "links": links, "note": "It's a day trip, so I didn't look for somewhere to stay."}
+
+    body = serpapi(
+        {
+            "engine": "google_hotels",
+            "q": f"hotels in {place_name(req)}",
+            "check_in_date": req.start,
+            "check_out_date": req.end,
+            "adults": req.travellers,
+            "currency": "GBP",
+            "gl": "uk",
+            "hl": "en",
+        }
+    )
+
+    options = []
+    for p in body.get("properties") or []:
+        per_night = (p.get("rate_per_night") or {}).get("extracted_lowest")
+        total = (p.get("total_rate") or {}).get("extracted_lowest")
+        if total is None and per_night is not None:
+            total = per_night * n
+        if total is None:
+            continue
+        sites = [s.get("source") for s in p.get("prices") or [] if s.get("source")]
+        images = p.get("images") or []
+        options.append(
+            {
+                "name": p.get("name", "Unnamed"),
+                "kind": p.get("type"),
+                "total": round(total),
+                "per_night": round(per_night) if per_night is not None else round(total / n),
+                "rating": p.get("overall_rating"),
+                "reviews": p.get("reviews"),
+                "location_rating": p.get("location_rating"),
+                "stars": p.get("extracted_hotel_class"),
+                "amenities": (p.get("amenities") or [])[:8],
+                "image": safe_url(images[0].get("thumbnail")) if images else None,
+                "website": safe_url(p.get("link")),
+                "booking_url": hotel_booking_link(p.get("name", ""), req),
+                "compared_sites": sites[:4],
+                "lat": (p.get("gps_coordinates") or {}).get("latitude"),
+                "lng": (p.get("gps_coordinates") or {}).get("longitude"),
+            }
+        )
+    return {"options": options, "links": links}
+
+
+def rank_hotels(options: list[dict], prefs: dict | None, limit: int) -> list[dict]:
+    """Prefers well reviewed places in a good spot that don't eat the whole budget."""
+    if not options:
+        return []
+    priciest = max(o["total"] for o in options) or 1
+    cheapest = min(o["total"] for o in options)
+    wants_step_free = bool(prefs and (prefs.get("stepFree") or prefs.get("shortWalks")))
+    relaxed = bool(prefs and prefs.get("pace") == "relaxed")
+    for o in options:
+        rating = (o["rating"] or 3.5) / 5
+        trust = min(1, (o["reviews"] or 0) / 300)  # a 5.0 from 4 reviews counts for less
+        location = (o["location_rating"] or 3.5) / 5
+        value = 1 - o["total"] / priciest
+        o["score"] = 0.35 * rating * (0.6 + 0.4 * trust) + 0.25 * location + 0.4 * value
+        o["reasons"] = []
+        if o["rating"] and o["rating"] >= 4.3 and (o["reviews"] or 0) >= 100:
+            o["reasons"].append(f"rated {o['rating']} from {o['reviews']:,} reviews")
+        if o["location_rating"] and o["location_rating"] >= 4.5:
+            o["reasons"].append("great location")
+        if o["total"] == cheapest:
+            o["reasons"].append("cheapest that fits")
+        if relaxed and o["rating"]:
+            o["score"] += 0.05 * rating
+        if wants_step_free and any("accessible" in a.lower() for a in o["amenities"]):
+            o["score"] += 0.1
+            o["reasons"].append("lists accessible rooms")
+    ranked = sorted(options, key=lambda o: -o["score"])
+    for o in ranked:
+        o.pop("score", None)
+    return ranked[:limit]
+
+
+# ---------- flights and hotels together ----------
+
+
+def search_stay(req: SearchRequest, client_fn, model: str) -> dict:
+    check_dates(req)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        flights_job = pool.submit(search_flights, req, client_fn, model)
+        hotels_job = pool.submit(search_hotels, req)
+        flights, flights_error = _result(flights_job)
+        hotels, hotels_error = _result(hotels_job)
+
+    if flights_error and hotels_error and flights_error == hotels_error:
+        raise SearchError(flights_error)
+
+    flight_options = flights["options"] if flights else []
+    hotel_options = hotels["options"] if hotels else []
+
+    # Keep only what fits next to the cheapest of the other half
+    cheapest_flight = min((f["price"] for f in flight_options), default=0)
+    cheapest_hotel = min((h["total"] for h in hotel_options), default=0)
+    flights_fit = [f for f in flight_options if f["price"] + cheapest_hotel <= req.budget]
+    hotels_fit = [h for h in hotel_options if h["total"] + cheapest_flight <= req.budget]
+    removed = (len(flight_options) - len(flights_fit)) + (len(hotel_options) - len(hotels_fit))
+
+    flights_ranked = rank_flights(flights_fit, 6)
+    hotels_ranked = rank_hotels(hotels_fit, req.preferences, 8)
+
+    # Rough money for food, transport and tickets, so the pick doesn't leave nothing for the days
+    daily_need = 30 * req.travellers * days(req)
+    pick = None
+    if flights_ranked or hotels_ranked:
+        pairs = [(f, h) for f in (flights_ranked[:3] or [None]) for h in (hotels_ranked[:4] or [None])]
+        cost_of = lambda pair: (pair[0]["price"] if pair[0] else 0) + (pair[1]["total"] if pair[1] else 0)
+        # the highest ranked pair that still leaves enough for the days, otherwise the cheapest
+        roomy = [p for p in pairs if req.budget - cost_of(p) >= daily_need]
+        best_flight, best_hotel = roomy[0] if roomy else min(pairs, key=cost_of)
+        cost = cost_of((best_flight, best_hotel))
+        left = req.budget - cost
+        pick = {
+            "flight": best_flight,
+            "hotel": best_hotel,
+            "cost": cost,
+            "left": left,
+            "tight": left < daily_need,
+            "daily_need": daily_need,
+        }
+
+    nothing_fits = (flight_options and not flights_fit) or (hotel_options and not hotels_fit)
+    return {
+        "flights": {
+            **(flights or {}),
+            "options": flights_ranked,
+            "error": flights_error,
+        },
+        "hotels": {
+            **(hotels or {}),
+            "options": hotels_ranked,
+            "error": hotels_error,
+        },
+        "pick": pick,
+        "removed_over_budget": removed,
+        "nothing_fits": bool(nothing_fits),
+        "cheapest_seen": {"flight": cheapest_flight or None, "hotel": cheapest_hotel or None},
+        "searched_at": int(time.time()),
+    }
+
+
+def _result(job):
+    try:
+        return job.result(), None
+    except SearchError as err:
+        return None, str(err)
+    except Exception:  # anything unexpected shouldn't take down the other half
+        log.exception("Search failed")
+        return None, "Something went wrong with this search. Try again."
+
+
+# ---------- things to do and good to know (web search) ----------
+
+ATTRACTION_SITES = [
+    "tripadvisor.co.uk",
+    "tripadvisor.com",
+    "getyourguide.co.uk",
+    "getyourguide.com",
+    "viator.com",
+    "klook.com",
+    "reddit.com",
+    "en.wikivoyage.org",
+    "lonelyplanet.com",
+    "timeout.com",
+    "atlasobscura.com",
+]
+
+GUIDE_SITES = [
+    "gov.uk",
+    "en.wikivoyage.org",
+    "reddit.com",
+    "rome2rio.com",
+    "seat61.com",
+    "lonelyplanet.com",
+    "tripadvisor.co.uk",
+    "numbeo.com",
+    "timeout.com",
+]
+
+THINGS_PROMPT = """You find things to do for a traveller using web search.
+Search the allowed sites for the best rated attractions, tours, day trips and experiences
+for the place and dates given. Prefer things real travellers rate highly on Tripadvisor,
+GetYourGuide, Viator and Reddit.
+
+Rules:
+- Stay inside the money they have for activities (given per person). Leave out anything
+  that would take more than about a third of it on its own.
+- If preferences are given, pick things that match them and say how. If preferences are null,
+  pick a sensible mix for a first visit: a couple of big sights, something free, one food or
+  local experience and one day trip if the trip is long enough.
+- Take their chat notes into account (things they said they want or don't want).
+- Prices in pounds per person. Use null when you can't find a price. Don't guess.
+- book_url must be a page you actually found where it can be booked or read about.
+
+Answer only with JSON, no other text:
+{"items": [{"name": "", "kind": "attraction|tour|day trip|food|experience|free",
+ "why": "one sentence on why it suits them", "price_gbp": 0, "duration": "",
+ "area": "", "book_url": "", "rated": "e.g. 4.8 on Tripadvisor from 12,000 reviews, or empty"}],
+ "summary": "one sentence"}
+Give 8 to 10 items."""
+
+GUIDE_PROMPT = """You write the "good to know" page for a traveller using web search.
+Base it on what travellers say on Reddit, Wikivoyage and Tripadvisor, transport info from
+rome2rio and Seat61, and the UK government's foreign travel advice on gov.uk for entry rules.
+
+Cover:
+- getting_around: the best ways to get around the city and the country (cards, passes,
+  apps, taxis, trains between cities), with rough prices in pounds where you find them.
+- good_to_know: practical things people wish they'd known (tipping, scams, opening days,
+  booking ahead, dress codes, tap water, plugs, customs). Specific to this place.
+- money: currency, whether cards are taken, a rough daily cost for a mid-range traveller in pounds.
+- typical_weather: what the weather is usually like there in the month of the trip.
+- entry: a short summary for British passport holders from gov.uk, and say to check gov.uk before going.
+If preferences are given, add tips that matter for them. Take their chat notes into account.
+
+Answer only with JSON, no other text:
+{"getting_around": [{"title": "", "text": ""}], "good_to_know": [{"title": "", "text": ""}],
+ "money": {"currency": "", "cards": "", "daily_cost": ""}, "typical_weather": "", "entry": ""}
+Keep each text to one or two sentences. 4 to 6 items in each list."""
+
+
+def _parse_json(text: str) -> dict:
+    text = text.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(json)?|```$", "", text, flags=re.M).strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", text, flags=re.S)
+        if match:
+            return json.loads(match.group(0))
+        raise
+
+
+def _sources(response) -> list[dict]:
+    seen, out = set(), []
+    for item in response.output or []:
+        for part in getattr(item, "content", None) or []:
+            for note in getattr(part, "annotations", None) or []:
+                url = getattr(note, "url", None)
+                if getattr(note, "type", "") == "url_citation" and url and url not in seen and url.startswith("https://"):
+                    seen.add(url)
+                    out.append({"title": getattr(note, "title", "") or url, "url": url})
+    return out[:12]
+
+
+def trip_brief(req: SearchRequest) -> str:
+    per_person_day = req.budget / req.travellers / days(req)
+    return json.dumps(
+        {
+            "place": place_name(req),
+            "dates": f"{req.start} to {req.end} ({days(req)} days)",
+            "travellers": req.travellers,
+            "total_budget_gbp": req.budget,
+            "activities_money_per_person_gbp": round(req.budget * 0.3 / req.travellers),
+            "budget_per_person_per_day_gbp": round(per_person_day),
+            "preferences": req.preferences,
+            "chat_notes": req.notes or None,
+        },
+        ensure_ascii=False,
+    )
+
+
+def web_guide(kind: str, req: SearchRequest, client_fn, model: str, effort: str) -> dict:
+    prompt, sites = (THINGS_PROMPT, ATTRACTION_SITES) if kind == "things" else (GUIDE_PROMPT, GUIDE_SITES)
+    extra = {"reasoning": {"effort": effort}} if effort else {}
+    response = client_fn().responses.create(
+        model=model,
+        instructions=prompt,
+        input=trip_brief(req),
+        tools=[
+            {
+                "type": "web_search",
+                "filters": {"allowed_domains": sites},
+                "search_context_size": "low",
+                "user_location": {"type": "approximate", "country": "GB"},
+            }
+        ],
+        **extra,
+    )
+    try:
+        data = _parse_json(response.output_text or "")
+    except (json.JSONDecodeError, ValueError):
+        log.warning("Couldn't read the %s answer: %s", kind, (response.output_text or "")[:300])
+        raise SearchError("The search came back in a form I couldn't read. Try again.")
+
+    if kind == "things":
+        items = []
+        limit = req.budget * 0.3 / req.travellers
+        for it in data.get("items") or []:
+            if not isinstance(it, dict) or not it.get("name"):
+                continue
+            price = it.get("price_gbp")
+            price = price if isinstance(price, (int, float)) and price >= 0 else None
+            if price is not None and price > limit:
+                continue  # over budget, whatever the model thought
+            items.append(
+                {
+                    "name": str(it["name"])[:120],
+                    "kind": str(it.get("kind") or "")[:30],
+                    "why": str(it.get("why") or "")[:300],
+                    "price": price,
+                    "duration": str(it.get("duration") or "")[:40],
+                    "area": str(it.get("area") or "")[:60],
+                    "rated": str(it.get("rated") or "")[:100],
+                    "url": safe_url(it.get("book_url")),
+                }
+            )
+        data = {"items": items, "summary": str(data.get("summary") or "")[:300]}
+
+    data["sources"] = _sources(response)
+    data["searched_at"] = int(time.time())
+    return data

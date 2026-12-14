@@ -8,6 +8,7 @@
 
 import { getDestination } from "./data/places.js";
 import { sendChat } from "./api.js";
+import { saveTrip } from "./store.js";
 
 export function setupChat(actions) {
   const log = document.getElementById("chat-log");
@@ -105,7 +106,15 @@ export function setupChat(actions) {
   const history = [];
   const OFFLINE_HELP = "The assistant isn't running, so I can only handle simple edits for now. Try \"remove\", \"swap\", \"add\" or \"move ... to day 2\" with part of a place name.";
 
+  // The last few things they asked for, which the results search takes into account
+  function keepNote(text) {
+    const trip = actions.trip();
+    trip.notes = [...(trip.notes || []), text.slice(0, 300)].slice(-10);
+    saveTrip(trip);
+  }
+
   async function handle(text) {
+    keepNote(text);
     say(text, "me");
     input.value = "";
     input.disabled = true;

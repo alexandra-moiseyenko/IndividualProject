@@ -32,14 +32,17 @@
 
           <form id="trip-form" novalidate>
             <p class="trip-sentence">
-              I'm going to
+              I'm going from
+              <label class="visually-hidden" for="origin">Flying from</label>
+              <input id="origin" name="origin" autocomplete="off" value="London" placeholder="home" required>
+              to
               <label class="visually-hidden" for="destination">Destination, any city</label>
               <input id="destination" name="destination" list="city-list" autocomplete="off" placeholder="anywhere" required>
               <datalist id="city-list"></datalist>
-              from
+              on
               <label class="visually-hidden" for="start">First day</label>
               <input id="start" name="start" type="date" required>
-              to
+              and back on
               <label class="visually-hidden" for="end">Last day</label>
               <input id="end" name="end" type="date" required>
               with
