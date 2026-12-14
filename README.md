@@ -44,6 +44,10 @@ Preferences are only sent when the survey is on, and the last few chat messages 
 
 To make it quicker, flights, hotels and good to know start as soon as the trip form is sent, while the traveller is still on the survey (things to do starts then too if the survey is off). The server keeps SerpApi answers for 6 hours and re-ranks them when the survey answers change, so editing preferences doesn't use another search. If the workspace asks for a search that's still running, it waits for that one instead of starting a second. Results are also saved with the trip, so reopening it doesn't search again. "Search again" runs the open tab again with fresh prices.
 
+## Response times
+
+Every call to the backend is timed and added to `backend/logs/timings.csv` (gitignored): the time, the endpoint, the study version (`survey` or `trip-only`, sent by the browser), the status and the milliseconds. No trip details or messages are saved. http://localhost:8000/api/timings gives the median and slowest time for each endpoint and version, which is what I need for objective 2.
+
 ## Tests
 
 The backend tests use fake OpenAI and SerpApi answers, so they don't use any credit:
@@ -94,6 +98,6 @@ backend/.env.example copy to .env and add the OpenAI and SerpApi keys
 ## Next steps
 
 1. Move the planner rules to the server so both study versions use exactly the same logic.
-2. Log response times for each chat request (objective 2).
+2. Response times are logged now (see below). I still need to collect them from real participants.
 3. Check the place data and add the dates it was checked.
 4. Tests for the planner in the browser (budget, opening hours, edits landing on the right day). The backend has tests now.

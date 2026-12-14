@@ -63,13 +63,20 @@ export function weatherLabel(code) {
 // Posts to my FastAPI server, which holds the API keys.
 // Returns { data } on success, { offline: true } if the server isn't running,
 // or { error } with the server's explanation if the call failed.
+// Tells the server which study version the request came from, for the timing log
+function studyMode(payload) {
+  if (payload.preferences !== undefined) return payload.preferences ? "survey" : "trip-only";
+  const prefs = payload.context?.preferences;
+  return prefs === undefined ? "unknown" : prefs ? "survey" : "trip-only";
+}
+
 async function postApi(path, payload, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(`${CONFIG.apiBase}${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Study-Mode": studyMode(payload) },
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
@@ -93,7 +100,7 @@ export const searchTrip = (kind, payload) => postApi(`/search/${kind}`, payload,
 export function prefetchSearch(kind, payload) {
   fetch(`${CONFIG.apiBase}/search/${kind}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Study-Mode": studyMode(payload) },
     body: JSON.stringify(payload),
     keepalive: true,
   }).catch(() => {});

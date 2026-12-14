@@ -15,13 +15,18 @@ Run it from this folder with:
 """
 
 import copy
+import csv
 import json
 import logging
 import os
+import statistics
+import time
+from datetime import datetime, timezone
+from pathlib import Path
 
 import openai
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -66,8 +71,54 @@ app.add_middleware(
         "http://127.0.0.1:8123",
     ],
     allow_methods=["POST", "GET"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "X-Study-Mode"],
 )
+
+# ---------- response times (study objective 2) ----------
+# Every API call is timed and added to logs/timings.csv: when, which endpoint, the study
+# version (survey or trip details only), the status and how long it took. No trip details
+# or messages are stored.
+
+TIMINGS = Path(__file__).parent / "logs" / "timings.csv"
+
+
+@app.middleware("http")
+async def time_requests(request: Request, call_next):
+    if not request.url.path.startswith("/api/") or request.method != "POST":
+        return await call_next(request)
+    started = time.perf_counter()
+    response = await call_next(request)
+    ms = round((time.perf_counter() - started) * 1000)
+    mode = request.headers.get("X-Study-Mode", "")
+    mode = mode if mode in ("survey", "trip-only") else "unknown"
+    try:
+        TIMINGS.parent.mkdir(exist_ok=True)
+        new = not TIMINGS.exists()
+        with TIMINGS.open("a", newline="") as f:
+            writer = csv.writer(f)
+            if new:
+                writer.writerow(["time_utc", "endpoint", "mode", "status", "ms"])
+            writer.writerow([datetime.now(timezone.utc).isoformat(timespec="seconds"), request.url.path, mode, response.status_code, ms])
+    except OSError as err:
+        log.warning("Couldn't write the timing log: %s", err)
+    return response
+
+
+@app.get("/api/timings")
+def timings():
+    """Median and slowest response time per endpoint and study version, from logs/timings.csv."""
+    if not TIMINGS.exists():
+        return {"rows": 0, "summary": []}
+    groups: dict[tuple, list[int]] = {}
+    with TIMINGS.open() as f:
+        for row in csv.DictReader(f):
+            if row["status"] == "200":
+                groups.setdefault((row["endpoint"], row["mode"]), []).append(int(row["ms"]))
+    summary = [
+        {"endpoint": e, "mode": m, "count": len(v), "median_ms": round(statistics.median(v)), "slowest_ms": max(v)}
+        for (e, m), v in sorted(groups.items())
+    ]
+    return {"rows": sum(len(v) for v in groups.values()), "summary": summary}
 
 
 class ChatTurn(BaseModel):
