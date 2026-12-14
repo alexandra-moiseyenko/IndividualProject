@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Waymark | What do you enjoy?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800&family=Schibsted+Grotesk:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="brand" href="home.html">
+      <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 22 C 9 10, 19 18, 23 6" fill="none" stroke="#f0a202" stroke-width="3.5" stroke-linecap="round"/><circle cx="5" cy="22" r="3.5" fill="#fff" stroke="#1c2a33" stroke-width="2"/><circle cx="23" cy="6" r="3.5" fill="#fff" stroke="#1c2a33" stroke-width="2"/></svg>
+      Waymark
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="home.html#plan">Plan a trip</a>
+      <a href="home.html#saved">Saved trips</a>
+    </nav>
+  </header>
+
+  <main id="main" class="survey">
+    <div class="survey__intro">
+      <h1>What do you enjoy?</h1>
+      <p id="survey-trip">Your answers shape which places I suggest. Every question is optional, and you can change them later from your plan.</p>
+    </div>
+
+    <form id="survey-form">
+      <fieldset>
+        <legend>Interests</legend>
+        <p class="why">Why I ask: places that match these get ranked higher.</p>
+        <div class="chips" id="interest-chips"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Pace</legend>
+        <p class="why">Why I ask: this sets how many stops go into each day.</p>
+        <div class="options">
+          <label><input type="radio" name="pace" value="relaxed"> Relaxed, about 3 stops a day</label>
+          <label><input type="radio" name="pace" value="balanced" checked> Balanced, about 4 stops a day</label>
+          <label><input type="radio" name="pace" value="packed"> Packed, as much as fits</label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Food</legend>
+        <p class="why">Why I ask: food stops that don't suit your diet are pushed down the list.</p>
+        <div class="chips" id="diet-chips"></div>
+      </fieldset>
+
+      <fieldset data-sensitive>
+        <legend>Access</legend>
+        <p class="why">Why I ask: so I can warn you about places that may have steps or long walks. I don't make claims about access I haven't checked.</p>
+        <div class="options">
+          <label><input type="checkbox" name="stepFree"> I need step-free routes and venues</label>
+          <label><input type="checkbox" name="shortWalks"> I'd rather keep walks short</label>
+        </div>
+      </fieldset>
+
+      <fieldset data-sensitive>
+        <legend>Faith</legend>
+        <p class="why">Why I ask: to suggest places of worship you might want to visit.</p>
+        <div class="options">
+          <label><input type="checkbox" name="faithPlaces"> Include places of worship</label>
+        </div>
+      </fieldset>
+
+      <p class="sensitive-note" id="sensitive-note" hidden>Questions about access and faith are switched off in this version while I wait for approval to collect them.</p>
+
+      <fieldset>
+        <legend>A place you saved</legend>
+        <p class="why">Why I ask: describing a post you saved helps me guess what you'd like. Don't paste links or anyone's personal details.</p>
+        <div class="field">
+          <label for="post-text">Describe it in your own words</label>
+          <textarea id="post-text" name="postText" rows="3" placeholder="A rooftop bar with a sunset view over the old town"></textarea>
+          <p class="hint" id="post-hint"></p>
+        </div>
+      </fieldset>
+
+      <div class="survey__actions">
+        <button class="button" type="submit">Build my itinerary</button>
+        <a class="button button--quiet" href="home.html">Back</a>
+      </div>
+    </form>
+  </main>
+
+  <script type="module" src="js/survey.js"></script>
+</body>
+</html>

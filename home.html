@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Waymark | Plan a trip that fits you</title>
+  <meta name="description" content="Enter your destination, dates and budget, tell me what you enjoy, and edit your itinerary, map and costs in one place.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800&family=Schibsted+Grotesk:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="brand" href="home.html">
+      <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 22 C 9 10, 19 18, 23 6" fill="none" stroke="#f0a202" stroke-width="3.5" stroke-linecap="round"/><circle cx="5" cy="22" r="3.5" fill="#fff" stroke="#1c2a33" stroke-width="2"/><circle cx="23" cy="6" r="3.5" fill="#fff" stroke="#1c2a33" stroke-width="2"/></svg>
+      Waymark
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="#plan" aria-current="page">Plan a trip</a>
+      <a href="#saved">Saved trips</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="plan" aria-labelledby="hero-title">
+      <svg class="hero__route" viewBox="0 0 1200 520" preserveAspectRatio="none" aria-hidden="true">
+        <path pathLength="1" d="M 1180 60 C 1040 40, 1000 200, 900 230 S 760 420, 640 470"/>
+        <circle cx="1180" cy="60" r="9"/>
+        <circle cx="640" cy="470" r="9"/>
+      </svg>
+
+      <div class="hero__inner">
+        <h1 id="hero-title">Plan a trip that fits you</h1>
+
+        <form id="trip-form" novalidate>
+          <p class="trip-sentence">
+            I'm going to
+            <label class="visually-hidden" for="destination">Destination</label>
+            <select id="destination" name="destination" required></select>
+            from
+            <label class="visually-hidden" for="start">First day</label>
+            <input id="start" name="start" type="date" required>
+            to
+            <label class="visually-hidden" for="end">Last day</label>
+            <input id="end" name="end" type="date" required>
+            with
+            <label class="visually-hidden" for="travellers">Number of travellers</label>
+            <input id="travellers" name="travellers" type="number" class="short" min="1" max="12" value="2" required>
+            <span id="traveller-word">travellers</span>
+            and about €<label class="visually-hidden" for="budget">Total budget in euros</label><input id="budget" name="budget" type="number" min="50" step="10" value="600" required>
+            to spend.
+          </p>
+
+          <div class="trip-form__controls">
+            <label class="switch">
+              <input type="checkbox" id="survey-on" name="surveyOn" checked>
+              <span>Use my preferences</span>
+            </label>
+            <button class="button" type="submit" id="plan-button">Continue to survey</button>
+          </div>
+          <p class="hint" id="survey-hint">A short survey about what you enjoy. Every question is optional.</p>
+          <p class="form-error" id="form-error" role="alert"></p>
+        </form>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="how-title">
+      <h2 id="how-title">How it works</h2>
+      <ol class="steps">
+        <li>
+          <h3>Tell me the basics</h3>
+          <p>Where you're going, when, who's coming and roughly what you want to spend.</p>
+        </li>
+        <li>
+          <h3>Say what you enjoy</h3>
+          <p>Pick your interests, pace and food needs, or describe a place you saved from social media.</p>
+        </li>
+        <li>
+          <h3>Shape the plan</h3>
+          <p>See the day-by-day schedule, map, weather and costs together. Swap or move anything, or ask the chat.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="section" id="saved" aria-labelledby="saved-title">
+      <h2 id="saved-title">Saved trips</h2>
+      <div id="saved-trips"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>Prototype built for my final year project. Place details are sample data and prices are estimates I have not checked yet.</p>
+  </footer>
+
+  <script type="module" src="js/home.js"></script>
+</body>
+</html>
