@@ -497,13 +497,21 @@ textarea {
   font-size: var(--step--1);
 }
 
+/* the button stays in reach at the bottom of the screen while scrolling the survey */
 .survey__actions {
+  position: sticky;
+  bottom: 0;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4);
   align-items: center;
-  padding-top: var(--space-4);
+  padding: var(--space-4) 0;
+  background: linear-gradient(transparent, var(--paper) 30%);
 }
+.steps-bar { display: flex; gap: var(--space-2); list-style: none; padding: 0; margin: 0 0 var(--space-4); font-size: var(--step--1); color: var(--muted); }
+.steps-bar li { display: flex; align-items: center; gap: var(--space-2); }
+.steps-bar li + li::before { content: ""; width: 24px; height: 2px; background: var(--rule); }
+.steps-bar [aria-current="step"] { color: var(--ink); font-weight: 700; }
 
 /* ---------- workspace ---------- */
 
