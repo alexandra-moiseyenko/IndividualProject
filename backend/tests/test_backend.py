@@ -62,6 +62,12 @@ HOTELS = {
 
 
 @pytest.fixture(autouse=True)
+def no_real_log(tmp_path, monkeypatch):
+    # keeps test requests out of the real timing log
+    monkeypatch.setattr(main, "TIMINGS", tmp_path / "timings.csv")
+
+
+@pytest.fixture(autouse=True)
 def fake_serpapi(monkeypatch):
     calls = []
 
@@ -207,8 +213,8 @@ def test_requests_are_timed(tmp_path, monkeypatch):
     client.post("/api/search/stay", json=TRIP, headers={"X-Study-Mode": "survey"})
     client.post("/api/search/stay", json=TRIP, headers={"X-Study-Mode": "nonsense"})
     lines = (tmp_path / "timings.csv").read_text().splitlines()
-    assert lines[0] == "time_utc,endpoint,mode,status,ms"
-    assert ",/api/search/stay,survey,200," in lines[1]
-    assert ",unknown," in lines[2]
+    assert lines[0] == "time_utc,endpoint,mode,cached,status,ms"
+    assert ",/api/search/stay,survey,no,200," in lines[1]
+    assert ",unknown,yes,200," in lines[2]  # the same search again comes from the cache
     summary = client.get("/api/timings").json()["summary"]
-    assert {s["mode"] for s in summary} == {"survey", "unknown"}
+    assert [(s["mode"], s["count"]) for s in summary] == [("survey", 1)]  # cached answers left out

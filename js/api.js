@@ -65,9 +65,7 @@ export function weatherLabel(code) {
 // or { error } with the server's explanation if the call failed.
 // Tells the server which study version the request came from, for the timing log
 function studyMode(payload) {
-  if (payload.preferences !== undefined) return payload.preferences ? "survey" : "trip-only";
-  const prefs = payload.context?.preferences;
-  return prefs === undefined ? "unknown" : prefs ? "survey" : "trip-only";
+  return payload.study_mode || payload.context?.study_mode || "unknown";
 }
 
 async function postApi(path, payload, timeoutMs) {

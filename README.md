@@ -46,7 +46,7 @@ To make it quicker, flights, hotels and good to know start as soon as the trip f
 
 ## Response times
 
-Every call to the backend is timed and added to `backend/logs/timings.csv` (gitignored): the time, the endpoint, the study version (`survey` or `trip-only`, sent by the browser), the status and the milliseconds. No trip details or messages are saved. http://localhost:8000/api/timings gives the median and slowest time for each endpoint and version, which is what I need for objective 2.
+Every call to the backend is timed and added to `backend/logs/timings.csv` (gitignored): the time, the endpoint, the study version (`survey`, `survey-skipped` or `trip-only`, sent by the browser), whether the answer came from the cache, the status and the milliseconds. No trip details or messages are saved. http://localhost:8000/api/timings gives the median and slowest time for each endpoint and version, leaving out cached answers so they don't make the searches look faster than they are. Good to know is the same for both versions and can start before the survey is filled in, so I should compare the versions on the other endpoints. The tests write to a temporary file, never the real log.
 
 ## Tests
 

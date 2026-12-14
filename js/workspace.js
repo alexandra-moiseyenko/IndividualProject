@@ -118,6 +118,7 @@ export const actions = {
       candidates: dest.places.filter((p) => !inPlan.has(p.id)).slice(0, 60).map(brief),
       flying_from: trip.origin || "London",
       search_results: searchSummary(trip),
+      study_mode: trip.surveyOn ? (trip.skippedSurvey ? "survey-skipped" : "survey") : "trip-only",
     };
   },
 

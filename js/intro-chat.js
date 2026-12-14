@@ -217,7 +217,8 @@ export function setupIntroChat({ fillTrip, resolveCity, rememberCities, submit }
     waiting.textContent = "Thinking...";
     log.append(waiting);
 
-    const context = { today: new Date().toISOString().slice(0, 10), form_so_far: { ...known, city: known.city?.label } };
+    const surveyOn = document.getElementById("survey-on")?.checked;
+    const context = { today: new Date().toISOString().slice(0, 10), form_so_far: { ...known, city: known.city?.label }, study_mode: surveyOn ? "survey" : "trip-only" };
     const result = await sendChat({ stage: "intake", message: text, history: history.slice(-12), context });
     waiting.remove();
 

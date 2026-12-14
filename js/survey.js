@@ -101,6 +101,7 @@ const skip = document.getElementById("skip-survey");
 if (editing) skip.parentElement.hidden = true;
 skip.addEventListener("click", () => {
   trip.prefs = null;
+  trip.skippedSurvey = true;
   trip.plans = [buildPlan(trip)];
   trip.activePlan = 0;
   saveTrip(trip);
@@ -119,6 +120,7 @@ form.addEventListener("submit", (event) => {
   prefs.shortWalks = Boolean(form.elements.shortWalks?.checked);
   prefs.faithPlaces = Boolean(form.elements.faithPlaces?.checked);
   trip.prefs = prefs;
+  trip.skippedSurvey = false;
 
   if (editing && trip.plans.length) {
     // Rebuild the plan they were looking at, keep the others for comparison

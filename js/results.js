@@ -63,6 +63,8 @@ export function searchPayload(trip, dest, refresh = false) {
     preferences: trip.surveyOn ? trip.prefs : null,
     notes: trip.notes || [],
     refresh,
+    // which study version this trip is in, for the timing log (the server ignores it otherwise)
+    study_mode: trip.surveyOn ? (trip.skippedSurvey ? "survey-skipped" : "survey") : "trip-only",
   };
 }
 

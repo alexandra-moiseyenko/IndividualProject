@@ -508,6 +508,10 @@ textarea {
   padding: var(--space-4) 0;
   background: linear-gradient(transparent, var(--paper) 30%);
 }
+@media (max-width: 760px) {
+  .survey__actions { flex-wrap: nowrap; gap: var(--space-3); padding: var(--space-2) 0; }
+  .survey__actions .button--cta { flex: 1; min-height: 44px; font-size: var(--step-0); }
+}
 .steps-bar { display: flex; gap: var(--space-2); list-style: none; padding: 0; margin: 0 0 var(--space-4); font-size: var(--step--1); color: var(--muted); }
 .steps-bar li { display: flex; align-items: center; gap: var(--space-2); }
 .steps-bar li + li::before { content: ""; width: 24px; height: 2px; background: var(--rule); }

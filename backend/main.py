@@ -28,6 +28,7 @@ import openai
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 load_dotenv()
@@ -72,12 +73,14 @@ app.add_middleware(
     ],
     allow_methods=["POST", "GET"],
     allow_headers=["Content-Type", "X-Study-Mode"],
+    expose_headers=["X-Cache"],
 )
 
 # ---------- response times (study objective 2) ----------
 # Every API call is timed and added to logs/timings.csv: when, which endpoint, the study
-# version (survey or trip details only), the status and how long it took. No trip details
-# or messages are stored.
+# version (survey or trip details only), whether the answer came from the cache, the status
+# and how long it took. No trip details or messages are stored. Cached answers are logged
+# but left out of the summary, because they'd make the searches look faster than they are.
 
 TIMINGS = Path(__file__).parent / "logs" / "timings.csv"
 
@@ -90,15 +93,16 @@ async def time_requests(request: Request, call_next):
     response = await call_next(request)
     ms = round((time.perf_counter() - started) * 1000)
     mode = request.headers.get("X-Study-Mode", "")
-    mode = mode if mode in ("survey", "trip-only") else "unknown"
+    mode = mode if mode in ("survey", "survey-skipped", "trip-only") else "unknown"
+    cached = "yes" if response.headers.get("X-Cache") == "hit" else "no"
     try:
         TIMINGS.parent.mkdir(exist_ok=True)
         new = not TIMINGS.exists()
         with TIMINGS.open("a", newline="") as f:
             writer = csv.writer(f)
             if new:
-                writer.writerow(["time_utc", "endpoint", "mode", "status", "ms"])
-            writer.writerow([datetime.now(timezone.utc).isoformat(timespec="seconds"), request.url.path, mode, response.status_code, ms])
+                writer.writerow(["time_utc", "endpoint", "mode", "cached", "status", "ms"])
+            writer.writerow([datetime.now(timezone.utc).isoformat(timespec="seconds"), request.url.path, mode, cached, response.status_code, ms])
     except OSError as err:
         log.warning("Couldn't write the timing log: %s", err)
     return response
@@ -112,7 +116,7 @@ def timings():
     groups: dict[tuple, list[int]] = {}
     with TIMINGS.open() as f:
         for row in csv.DictReader(f):
-            if row["status"] == "200":
+            if row["status"] == "200" and row.get("cached") != "yes":
                 groups.setdefault((row["endpoint"], row["mode"]), []).append(int(row["ms"]))
     summary = [
         {"endpoint": e, "mode": m, "count": len(v), "median_ms": round(statistics.median(v)), "slowest_ms": max(v)}
@@ -457,7 +461,8 @@ def chat(req: ChatRequest):
 
 def _search(make):
     try:
-        return make()
+        data = make()
+        return JSONResponse(data, headers={"X-Cache": "hit" if search.last_was_cached() else "miss"})
     except search.SearchError as err:
         raise HTTPException(status_code=422, detail=str(err))
     except openai.OpenAIError as err:

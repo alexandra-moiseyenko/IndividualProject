@@ -61,6 +61,8 @@ class SearchError(Exception):
 
 
 _locks: dict[str, threading.Lock] = {}
+# whether the last cached() call in this thread was answered from the cache (for the timing log)
+_last = threading.local()
 _locks_guard = threading.Lock()
 
 
@@ -72,10 +74,16 @@ def cached(key: str, refresh: bool, make):
     with lock:
         now = time.time()
         if not refresh and key in _cache and now - _cache[key][0] < CACHE_SECONDS:
+            _last.hit = True
             return _cache[key][1]
         value = make()
         _cache[key] = (time.time(), value)
+        _last.hit = False
         return value
+
+
+def last_was_cached() -> bool:
+    return getattr(_last, "hit", False)
 
 
 def cache_key(kind: str, req: SearchRequest) -> str:
