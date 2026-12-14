@@ -666,7 +666,7 @@ def _sources(response) -> list[dict]:
     def add(url, title=""):
         if isinstance(url, str) and url.startswith("https://") and url not in seen:
             seen.add(url)
-            out.append({"title": title or url, "url": url})
+            out.append({"title": title or "", "url": url})
 
     for item in response.output or []:
         for part in getattr(item, "content", None) or []:
@@ -788,6 +788,12 @@ def web_guide(kind: str, req: SearchRequest, client_fn, model: str, effort: str)
             )
         data = {"items": items[:10], "summary": str(data.get("summary") or "")[:300]}
 
-    data["sources"] = _sources(response)
+    sources = _sources(response)
+    if kind == "things":
+        # each idea's own page first, so the list matches what's on screen
+        own = [{"title": "", "url": it["url"]} for it in data["items"] if it.get("url")]
+        known = {o["url"] for o in own}
+        sources = (own + [x for x in sources if x["url"] not in known])[:12]
+    data["sources"] = sources
     data["searched_at"] = int(time.time())
     return data
