@@ -99,22 +99,39 @@ export function setupChat(actions) {
       return `Free places not in your plan yet: ${free.map((o) => o.place.name).join(", ")}.`;
     }
 
-    return "The assistant isn't connected yet, so I can only handle simple edits for now. Try \"remove\", \"swap\", \"add\" or \"move ... to day 2\" with part of a place name.";
+    return null; // not one of the simple commands
   }
+
+  const history = [];
+  const OFFLINE_HELP = "The assistant isn't running, so I can only handle simple edits for now. Try \"remove\", \"swap\", \"add\" or \"move ... to day 2\" with part of a place name.";
 
   async function handle(text) {
     say(text, "me");
     input.value = "";
     input.disabled = true;
+    const waiting = document.createElement("div");
+    waiting.className = "msg msg--bot msg--waiting";
+    waiting.textContent = "Thinking...";
+    log.append(waiting);
+    log.scrollTop = log.scrollHeight;
 
-    const server = await sendChat(text, actions.trip());
-    if (server && server.reply) {
-      say(server.reply);
+    const result = await sendChat({ stage: "workspace", message: text, history: history.slice(-12), context: actions.context() });
+    waiting.remove();
+
+    let reply;
+    if (result.data) {
       status.textContent = "Connected to the assistant.";
+      actions.applyChanges(result.data.actions);
+      reply = result.data.reply;
+    } else if (result.error) {
+      status.textContent = "The assistant had a problem. Simple edits still work.";
+      reply = localReply(text) || `${result.error} You can still edit the plan yourself.`;
     } else {
       status.textContent = "Assistant offline. Simple edits still work.";
-      say(localReply(text));
+      reply = localReply(text) || OFFLINE_HELP;
     }
+    say(reply);
+    history.push({ role: "user", text }, { role: "bot", text: reply });
     input.disabled = false;
     input.focus();
   }

@@ -105,6 +105,7 @@ function fillTrip(fields) {
   if (fields.start) {
     startInput.value = fields.start;
     endInput.min = fields.start;
+    if (endInput.value < fields.start) endInput.value = fields.start;
   }
   if (fields.end) endInput.value = fields.end;
   if (fields.travellers) {

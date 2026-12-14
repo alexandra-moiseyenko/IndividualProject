@@ -90,6 +90,61 @@ export const actions = {
   },
 
   alternatives: (dayIndex, limit) => alternatives(trip, plan(), dayIndex, limit),
+
+  // What the assistant needs to know about the trip right now.
+  // Preferences are only sent when the survey is switched on, so the two study versions stay separate.
+  context() {
+    const result = checkPlan(trip, plan());
+    const inPlan = new Set(plan().days.flatMap((d) => d.stops));
+    const brief = (p) => ({ id: p.id, name: p.name, tags: p.tags, price_per_person: p.price, minutes: p.mins, step_free: p.stepFree ?? null });
+    return {
+      today: new Date().toISOString().slice(0, 10),
+      destination: `${dest.name}${dest.country ? ", " + dest.country : ""}`,
+      first_day: trip.start,
+      last_day: trip.end,
+      travellers: trip.travellers,
+      budget_eur: trip.budget,
+      estimated_total_eur: Math.round(result.total),
+      open_day: state.day + 1,
+      preferences: trip.surveyOn ? trip.prefs : null,
+      warnings: [...result.flags, ...result.days.flatMap((d) => d.flags)],
+      days: result.days.map((d, i) => ({
+        day: i + 1,
+        date: d.date,
+        total_eur: Math.round(d.total),
+        stops: d.stops.map((s) => ({ ...brief(s.place), start: toClock(s.start), end: toClock(s.end), flags: s.flags })),
+      })),
+      candidates: dest.places.filter((p) => !inPlan.has(p.id)).slice(0, 60).map(brief),
+    };
+  },
+
+  // Applies a list of changes from the assistant. Each one is checked again here,
+  // and anything that doesn't fit the current plan is skipped.
+  applyChanges(changes) {
+    const days = plan().days;
+    const exists = (id) => dest.places.some((p) => p.id === id);
+    const inPlan = (id) => days.some((d) => d.stops.includes(id));
+    let applied = 0;
+    for (const c of changes || []) {
+      const day = days[c.day];
+      if (!day) continue;
+      if (c.type === "remove" && day.stops.includes(c.placeId)) {
+        day.stops = day.stops.filter((id) => id !== c.placeId);
+      } else if (c.type === "add" && exists(c.placeId) && !inPlan(c.placeId)) {
+        day.stops.push(c.placeId);
+      } else if (c.type === "swap" && day.stops.includes(c.placeId) && exists(c.newPlaceId) && !inPlan(c.newPlaceId)) {
+        day.stops[day.stops.indexOf(c.placeId)] = c.newPlaceId;
+      } else if (c.type === "move" && days[c.toDay] && day.stops.includes(c.placeId)) {
+        day.stops = day.stops.filter((id) => id !== c.placeId);
+        days[c.toDay].stops.push(c.placeId);
+      } else {
+        continue;
+      }
+      applied += 1;
+    }
+    if (applied) commit(applied === 1 ? "Plan updated" : `${applied} changes made`);
+    return applied;
+  },
 };
 
 function commit(message) {

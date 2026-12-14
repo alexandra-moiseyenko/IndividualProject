@@ -671,6 +671,7 @@ textarea {
 .msg { max-width: 88%; padding: var(--space-2) var(--space-3); border-radius: var(--radius-panel); font-size: var(--step--1); }
 .msg p { margin: 0; }
 .msg--bot { background: var(--land); align-self: flex-start; border-bottom-left-radius: var(--radius-small); }
+.msg--waiting { color: var(--muted); font-style: italic; }
 .msg--me { background: var(--teal); color: var(--white); align-self: flex-end; border-bottom-right-radius: var(--radius-small); }
 .chat__form { display: flex; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--rule); }
 .chat__form input {

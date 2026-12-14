@@ -60,20 +60,26 @@ export function weatherLabel(code) {
   return "Storms";
 }
 
-// Sends a chat message to my FastAPI server, which will hold the AI key.
-// Returns null if the server is not running, and the chat falls back to local commands.
-export async function sendChat(message, trip) {
+// Sends a chat message to my FastAPI server, which holds the AI key.
+// Returns { data } on success, { offline: true } if the server isn't running,
+// or { error } with the server's explanation if the AI call failed.
+export async function sendChat(payload) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 90000);
   try {
-    return await fetchJson(
-      `${CONFIG.apiBase}/chat`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, trip }),
-      },
-      15000,
-    );
-  } catch {
-    return null;
+    const res = await fetch(`${CONFIG.apiBase}/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return { error: body.detail || `The server returned an error (${res.status}).` };
+    return { data: body };
+  } catch (err) {
+    if (err.name === "AbortError") return { error: "The assistant took too long to answer. Try again." };
+    return { offline: true };
+  } finally {
+    clearTimeout(timer);
   }
 }

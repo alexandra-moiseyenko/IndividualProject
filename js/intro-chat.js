@@ -178,17 +178,48 @@ export function setupIntroChat({ fillTrip, resolveCity, rememberCities, submit }
     );
   }
 
+  const history = [];
+
+  // Applies trip details sent back by the assistant
+  async function useServerTrip(trip) {
+    if (!trip) return;
+    if (trip.destination) {
+      const city = await resolveCity(trip.destination);
+      if (city) {
+        known.city = city;
+        rememberCities([city]);
+        fillTrip({ destinationLabel: city.label });
+      }
+    }
+    if (trip.start) known.start = trip.start;
+    if (trip.travellers) known.travellers = trip.travellers;
+    if (trip.budget) known.budget = trip.budget;
+    fillTrip({ start: trip.start, end: trip.end, travellers: trip.travellers, budget: trip.budget });
+    const ready = known.city && known.start && known.travellers && known.budget;
+    showSuggestions(ready ? [{ label: "Continue", action: () => submit() }] : []);
+  }
+
   async function handle(text) {
     say(text, "me");
     input.value = "";
     input.disabled = true;
+    const waiting = document.createElement("div");
+    waiting.className = "msg msg--bot msg--waiting";
+    waiting.textContent = "Thinking...";
+    log.append(waiting);
 
-    const server = await sendChat(text, { stage: "intake", known });
-    if (server && server.reply) {
+    const context = { today: new Date().toISOString().slice(0, 10), form_so_far: { ...known, city: known.city?.label } };
+    const result = await sendChat({ stage: "intake", message: text, history: history.slice(-12), context });
+    waiting.remove();
+
+    if (result.data) {
       status.textContent = "Connected to the assistant.";
-      say(server.reply);
-      if (server.trip) fillTrip(server.trip);
+      say(result.data.reply);
+      history.push({ role: "user", text }, { role: "bot", text: result.data.reply });
+      await useServerTrip(result.data.trip);
     } else {
+      status.textContent = result.error ? "The assistant had a problem, so I'm reading your message myself." : "Assistant offline, so I'm reading your message myself.";
+      if (result.error) say(result.error);
       await localReply(text);
     }
     input.disabled = false;
