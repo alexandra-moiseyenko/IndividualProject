@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -34,7 +35,7 @@ log = logging.getLogger("waymark.search")
 SERPAPI_URL = "https://serpapi.com/search.json"
 CACHE_SECONDS = 6 * 60 * 60
 # Without a limit the model can keep searching for minutes, which is slow and costs more
-MAX_WEB_SEARCHES = {"things": 5, "guide": 6}
+MAX_WEB_SEARCHES = {"things": 5, "guide": 4}
 WEB_TIMEOUT_SECONDS = 90
 _cache: dict[str, tuple[float, dict]] = {}
 
@@ -59,18 +60,38 @@ class SearchError(Exception):
 # ---------- small helpers ----------
 
 
+_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
 def cached(key: str, refresh: bool, make):
-    now = time.time()
-    if not refresh and key in _cache and now - _cache[key][0] < CACHE_SECONDS:
-        return _cache[key][1]
-    value = make()
-    _cache[key] = (now, value)
-    return value
+    """Keeps results for a few hours. If the same search is already running (the home page
+    starts some searches early), the second caller waits for it instead of paying twice."""
+    with _locks_guard:
+        lock = _locks.setdefault(key, threading.Lock())
+    with lock:
+        now = time.time()
+        if not refresh and key in _cache and now - _cache[key][0] < CACHE_SECONDS:
+            return _cache[key][1]
+        value = make()
+        _cache[key] = (time.time(), value)
+        return value
 
 
 def cache_key(kind: str, req: SearchRequest) -> str:
     data = req.model_dump(exclude={"refresh"})
+    if kind == "guide":
+        # the tips are the same for everyone going there, so they can be shared and started early
+        data = {k: data[k] for k in ("destination", "country", "start", "end", "travellers", "budget")}
     return kind + ":" + json.dumps(data, sort_keys=True)
+
+
+def pref(req: SearchRequest, name: str, default=None):
+    """One survey answer, or the default when the survey is off."""
+    if not req.preferences:
+        return default
+    value = req.preferences.get(name)
+    return default if value in (None, "") else value
 
 
 def nights(req: SearchRequest) -> int:
@@ -99,7 +120,12 @@ def check_dates(req: SearchRequest):
         raise SearchError("The last day is before the first day.")
 
 
-def serpapi(params: dict) -> dict:
+def serpapi(params: dict, refresh: bool = False) -> dict:
+    """SerpApi results are cached by the search itself, so changing the survey only re-ranks."""
+    return cached("serpapi:" + json.dumps(params, sort_keys=True), refresh, lambda: _serpapi(params))
+
+
+def _serpapi(params: dict) -> dict:
     key = os.getenv("SERPAPI_KEY")
     if not key:
         raise SearchError("No SerpApi key found. Add SERPAPI_KEY to backend/.env and restart the server.")
@@ -239,7 +265,10 @@ def search_flights(req: SearchRequest, client_fn, model: str) -> dict:
             "currency": "GBP",
             "gl": "uk",
             "hl": "en-GB",
-        }
+            # a cabin bag each, so the price shown is what they'll actually pay
+            **({"bags": min(req.travellers, 4)} if "cabin bag" in pref(req, "flights", []) else {}),
+        },
+        req.refresh,
     )
 
     options = []
@@ -265,8 +294,24 @@ def search_flights(req: SearchRequest, client_fn, model: str) -> dict:
             }
         )
 
+    wanted = pref(req, "flights", [])
+    notes = []
+    if "direct" in wanted:
+        direct = [o for o in options if o["stops"] == 0]
+        if direct:
+            options = direct
+        else:
+            notes.append("There are no direct flights on these dates, so these have changes.")
+    if "daytime" in wanted:
+        daytime = [o for o in options if "07:00" <= (o["departs"] or "12:00") <= "21:00"]
+        if daytime:
+            options = daytime
+    if "cabin bag" in wanted:
+        notes.append("Prices include a cabin bag each.")
+
     insights = body.get("price_insights") or {}
     return {
+        "note": " ".join(notes) or None,
         "options": options,
         "links": links,
         "google_url": safe_url((body.get("search_metadata") or {}).get("google_flights_url")),
@@ -308,18 +353,24 @@ def search_hotels(req: SearchRequest) -> dict:
     if n < 1:
         return {"options": [], "links": links, "note": "It's a day trip, so I didn't look for somewhere to stay."}
 
-    body = serpapi(
-        {
-            "engine": "google_hotels",
-            "q": f"hotels in {place_name(req)}",
-            "check_in_date": req.start,
-            "check_out_date": req.end,
-            "adults": req.travellers,
-            "currency": "GBP",
-            "gl": "uk",
-            "hl": "en",
-        }
-    )
+    types = pref(req, "stayTypes", [])
+    params = {
+        "engine": "google_hotels",
+        "q": f"{'hostels' if types == ['hostel'] else 'hotels'} in {place_name(req)}",
+        "check_in_date": req.start,
+        "check_out_date": req.end,
+        "adults": req.travellers,
+        "currency": "GBP",
+        "gl": "uk",
+        "hl": "en",
+    }
+    if types == ["apartment"]:
+        params["vacation_rentals"] = "true"
+    if "free cancellation" in pref(req, "mustHaves", []):
+        params["free_cancellation"] = "true"
+    if "rated 8+" in pref(req, "mustHaves", []):
+        params["rating"] = 8  # 4.0 and up
+    body = serpapi(params, req.refresh)
 
     options = []
     for p in body.get("properties") or []:
@@ -341,7 +392,7 @@ def search_hotels(req: SearchRequest) -> dict:
                 "reviews": p.get("reviews"),
                 "location_rating": p.get("location_rating"),
                 "stars": p.get("extracted_hotel_class"),
-                "amenities": (p.get("amenities") or [])[:8],
+                "amenities": (p.get("amenities") or [])[:20],
                 "image": safe_url(images[0].get("thumbnail")) if images else None,
                 "website": safe_url(p.get("link")),
                 "booking_url": hotel_booking_link(p.get("name", ""), req),
@@ -353,30 +404,57 @@ def search_hotels(req: SearchRequest) -> dict:
     return {"options": options, "links": links}
 
 
+# survey "must have" answers and the words Google Hotels uses for them
+AMENITY_WORDS = {
+    "breakfast": ["breakfast"],
+    "wifi": ["wi-fi", "wifi"],
+    "air conditioning": ["air conditioning"],
+    "pool": ["pool"],
+    "kitchen": ["kitchen"],
+    "parking": ["parking"],
+    "family rooms": ["kid-friendly", "child", "family"],
+}
+
+# how much each thing counts: rating, location, price
+STYLE_WEIGHTS = {"save": (0.25, 0.2, 0.55), "balanced": (0.35, 0.25, 0.4), "treat": (0.5, 0.3, 0.2)}
+
+
 def rank_hotels(options: list[dict], prefs: dict | None, limit: int) -> list[dict]:
-    """Prefers well reviewed places in a good spot that don't eat the whole budget."""
+    """Prefers well reviewed places in a good spot that don't eat the whole budget.
+    With the survey on, the balance follows how they like to spend, and places with
+    their must-haves move up."""
     if not options:
         return []
+    prefs = prefs or {}
     priciest = max(o["total"] for o in options) or 1
     cheapest = min(o["total"] for o in options)
-    wants_step_free = bool(prefs and (prefs.get("stepFree") or prefs.get("shortWalks")))
-    relaxed = bool(prefs and prefs.get("pace") == "relaxed")
+    w_rating, w_location, w_value = STYLE_WEIGHTS.get(prefs.get("budgetStyle") or "balanced", STYLE_WEIGHTS["balanced"])
+    if prefs.get("area") == "central":
+        w_location += 0.15
+    must = [m for m in prefs.get("mustHaves") or [] if m in AMENITY_WORDS]
+    if "family" in (prefs.get("who") or []) and "family rooms" not in must:
+        must.append("family rooms")
+    wants_step_free = bool(prefs.get("stepFree") or prefs.get("shortWalks"))
+
     for o in options:
         rating = (o["rating"] or 3.5) / 5
         trust = min(1, (o["reviews"] or 0) / 300)  # a 5.0 from 4 reviews counts for less
         location = (o["location_rating"] or 3.5) / 5
         value = 1 - o["total"] / priciest
-        o["score"] = 0.35 * rating * (0.6 + 0.4 * trust) + 0.25 * location + 0.4 * value
+        o["score"] = w_rating * rating * (0.6 + 0.4 * trust) + w_location * location + w_value * value
         o["reasons"] = []
         if o["rating"] and o["rating"] >= 4.3 and (o["reviews"] or 0) >= 100:
-            o["reasons"].append(f"rated {o['rating']} from {o['reviews']:,} reviews")
+            o["reasons"].append(f"rated {o['rating']} by {o['reviews']:,} guests")
         if o["location_rating"] and o["location_rating"] >= 4.5:
             o["reasons"].append("great location")
         if o["total"] == cheapest:
             o["reasons"].append("cheapest that fits")
-        if relaxed and o["rating"]:
-            o["score"] += 0.05 * rating
-        if wants_step_free and any("accessible" in a.lower() for a in o["amenities"]):
+        text = " ".join(o["amenities"]).lower()
+        has = [m for m in must if any(word in text for word in AMENITY_WORDS[m])]
+        o["score"] += 0.08 * len(has)
+        if has:
+            o["reasons"].append("has " + ", ".join(has))
+        if wants_step_free and "accessible" in text:
             o["score"] += 0.1
             o["reasons"].append("lists accessible rooms")
     ranked = sorted(options, key=lambda o: -o["score"])
@@ -498,21 +576,26 @@ GetYourGuide, Viator and Reddit.
 Rules:
 - Stay inside the money they have for activities (given per person). Leave out anything
   that would take more than about a third of it on its own.
-- If preferences are given, pick things that match them and say how. If preferences are null,
-  pick a sensible mix for a first visit: a couple of big sights, something free, one food or
-  local experience and one day trip if the trip is long enough.
+- If preferences are given, pick things that match them and say how. "who" can include
+  students (mention student discounts), over 60s (senior discounts, not too much walking) and
+  family (things children enjoy and family tickets). budgetStyle "save" means cheaper and free
+  things first, "treat" means the best rated even if they cost more.
+- If preferences are null, pick a sensible mix for a first visit: a couple of big sights,
+  something free, one food or local experience and one day trip if the trip is long enough.
 - Take their chat notes into account (things they said they want or don't want).
-- Prices in pounds per person. Look for the price on the booking page (GetYourGuide, Viator,
-  Tripadvisor) and convert from euros or dollars if needed. Use null only when no price is
-  shown anywhere. Free things are 0.
+- Every item needs a price. Search GetYourGuide and Viator listings, which show "From £..."
+  or "From €..." on the results page, and the official site for museums and sights.
+  Put the price you saw in price_text exactly as shown (for example "From €45") and in
+  price_gbp converted to pounds per adult. Free things are 0. If you can't find a price,
+  leave that thing out and pick another one. Never make a price up.
 - book_url must be a page you actually found where it can be booked or read about.
 
 Answer only with JSON, no other text:
 {"items": [{"name": "", "kind": "attraction|tour|day trip|food|experience|free",
- "why": "one sentence on why it suits them", "price_gbp": 0, "duration": "",
+ "why": "one short sentence on why it suits them", "price_gbp": 0, "price_text": "", "duration": "",
  "area": "", "book_url": "", "rated": "e.g. 4.8 on Tripadvisor from 12,000 reviews, or empty"}],
  "summary": "one sentence"}
-Give 8 to 10 items."""
+Give 10 to 12 items."""
 
 GUIDE_PROMPT = """You write the "good to know" page for a traveller using web search.
 Base it on what travellers say on Reddit, Wikivoyage and Tripadvisor, transport info from
@@ -526,12 +609,14 @@ Cover:
 - money: currency, whether cards are taken, a rough daily cost for a mid-range traveller in pounds.
 - typical_weather: what the weather is usually like there in the month of the trip.
 - entry: a short summary for British passport holders from gov.uk, and say to check gov.uk before going.
-If preferences are given, add tips that matter for them. Take their chat notes into account.
+- discounts: discounts for students, over 60s and children (which cards or ID work, free
+  entry ages, family tickets, city passes). One or two sentences each.
 
 Answer only with JSON, no other text:
 {"getting_around": [{"title": "", "text": ""}], "good_to_know": [{"title": "", "text": ""}],
- "money": {"currency": "", "cards": "", "daily_cost": ""}, "typical_weather": "", "entry": ""}
-Keep each text to one or two sentences. 4 to 6 items in each list."""
+ "money": {"currency": "", "cards": "", "daily_cost": ""}, "typical_weather": "", "entry": "",
+ "discounts": {"students": "", "over_60s": "", "children": ""}}
+Keep each text to one short sentence. 4 or 5 items in each list."""
 
 
 def _parse_json(text: str) -> dict:
@@ -559,8 +644,32 @@ def _sources(response) -> list[dict]:
     return out[:12]
 
 
-def trip_brief(req: SearchRequest) -> str:
+PRICE_RATES = {"£": 1.0, "€": 0.86, "$": 0.79, "eur": 0.86, "usd": 0.79, "gbp": 1.0}
+
+
+def read_price(value, text) -> float | None:
+    """The model's number if it gave one, otherwise the number in the price text it copied."""
+    if isinstance(value, (int, float)) and value >= 0:
+        return float(value)
+    for raw in (value, text):
+        if not isinstance(raw, str):
+            continue
+        lower = raw.lower()
+        if "free" in lower:
+            return 0.0
+        match = re.search(r"(\d+(?:[.,]\d{1,2})?)", raw.replace(",", ""))
+        if not match:
+            continue
+        rate = next((r for sign, r in PRICE_RATES.items() if sign in lower), None)
+        if rate is not None:
+            return round(float(match.group(1)) * rate, 2)
+    return None
+
+
+def trip_brief(req: SearchRequest, kind: str = "things") -> str:
     per_person_day = req.budget / req.travellers / days(req)
+    if kind == "guide":
+        return json.dumps({"place": place_name(req), "dates": f"{req.start} to {req.end} ({days(req)} days)", "travellers": req.travellers}, ensure_ascii=False)
     return json.dumps(
         {
             "place": place_name(req),
@@ -583,13 +692,14 @@ def web_guide(kind: str, req: SearchRequest, client_fn, model: str, effort: str)
     response = client_fn().with_options(timeout=WEB_TIMEOUT_SECONDS, max_retries=0).responses.create(
         model=model,
         instructions=f"{prompt}\n\nUse at most {most} searches, then write the answer from what you found.",
-        input=trip_brief(req),
+        input=trip_brief(req, kind),
         max_tool_calls=most,
         tools=[
             {
                 "type": "web_search",
                 "filters": {"allowed_domains": sites},
-                "search_context_size": "low",
+                # things to do needs to read the listings to find prices
+                "search_context_size": "medium" if kind == "things" else "low",
                 "user_location": {"type": "approximate", "country": "GB"},
             }
         ],
@@ -607,9 +717,10 @@ def web_guide(kind: str, req: SearchRequest, client_fn, model: str, effort: str)
         for it in data.get("items") or []:
             if not isinstance(it, dict) or not it.get("name"):
                 continue
-            price = it.get("price_gbp")
-            price = price if isinstance(price, (int, float)) and price >= 0 else None
-            if price is not None and price > limit:
+            price = read_price(it.get("price_gbp"), it.get("price_text"))
+            if price is None:
+                continue  # no price found, so it isn't shown
+            if price > limit:
                 continue  # over budget, whatever the model thought
             items.append(
                 {
@@ -623,7 +734,7 @@ def web_guide(kind: str, req: SearchRequest, client_fn, model: str, effort: str)
                     "url": safe_url(it.get("book_url")),
                 }
             )
-        data = {"items": items, "summary": str(data.get("summary") or "")[:300]}
+        data = {"items": items[:10], "summary": str(data.get("summary") or "")[:300]}
 
     data["sources"] = _sources(response)
     data["searched_at"] = int(time.time())

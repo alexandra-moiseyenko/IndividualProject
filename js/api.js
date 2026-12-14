@@ -88,3 +88,13 @@ export const sendChat = (payload) => postApi("/chat", payload, 90000);
 
 // kind is "stay" (flights and hotels), "things" or "guide"
 export const searchTrip = (kind, payload) => postApi(`/search/${kind}`, payload, 150000);
+
+// Fire and forget: keepalive lets the request finish even after the page changes
+export function prefetchSearch(kind, payload) {
+  fetch(`${CONFIG.apiBase}/search/${kind}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    keepalive: true,
+  }).catch(() => {});
+}

@@ -214,10 +214,10 @@ function renderPlanTabs() {
 // ---------- days, stops and budget ----------
 
 function weatherText(date) {
-  if (state.forecast === undefined) return "Checking weather";
-  if (state.forecast === null) return "Weather unavailable";
+  // nothing shown when there's no forecast, to keep the tabs tidy
+  if (!state.forecast) return "";
   const day = state.forecast.days[date];
-  if (!day) return "Forecast not out yet";
+  if (!day) return "";
   return `${Math.round(day.max)}° ${weatherLabel(day.code)}`;
 }
 
@@ -244,8 +244,7 @@ function renderDayTabs(result) {
 
 function legText(leg) {
   if (!leg) return "";
-  const how = leg.mode === "walk" ? "walk" : "by public transport";
-  return `${leg.mins} min ${how}, about ${leg.km.toFixed(1)} km`;
+  return `${leg.mins} min ${leg.mode === "walk" ? "walk" : "by bus or metro"}`;
 }
 
 function renderStops(result) {
@@ -287,13 +286,18 @@ function renderStops(result) {
 
     const card = li.querySelector(".stop__card");
     card.querySelector(".stop__name").textContent = place.name;
-    const cost = stop.cost === null ? "Price unknown" : stop.cost === 0 ? "Free" : `${money(stop.cost)} for your group`;
-    card.querySelector(".stop__meta").textContent = `${cost}. About ${place.mins} min here.`;
+    const cost = stop.cost === null ? "" : stop.cost === 0 ? "Free, " : `${money(stop.cost)} for your group, `;
+    card.querySelector(".stop__meta").textContent = `${cost}${place.mins} min`;
 
     if (stop.reasons.length) {
       const why = document.createElement("p");
       why.className = "stop__reason";
-      why.textContent = `Suggested because: ${stop.reasons.join(", ")}`;
+      for (const reason of stop.reasons.slice(0, 2)) {
+        const tag = document.createElement("span");
+        tag.className = "chip-tag";
+        tag.textContent = reason;
+        why.append(tag);
+      }
       card.querySelector(".stop__meta").after(why);
     }
     for (const f of stop.flags) {
@@ -319,8 +323,8 @@ function renderStops(result) {
 }
 
 function optionLabel({ place, reasons }) {
-  const price = place.price === null ? "price unknown" : place.price === 0 ? "free" : `£${place.price} each`;
-  return `${place.name} (${price}${reasons.length ? ", " + reasons.slice(0, 2).join(", ") : ""})`;
+  const bits = [place.price === null ? null : place.price === 0 ? "free" : `£${place.price} each`, ...reasons.slice(0, 2)].filter(Boolean);
+  return bits.length ? `${place.name} (${[...new Set(bits)].join(", ")})` : place.name;
 }
 
 function swapList(oldId) {

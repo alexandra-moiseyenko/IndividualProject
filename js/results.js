@@ -3,7 +3,7 @@
 // its own answer comes back. Results are saved on the trip, so opening it again doesn't
 // search again unless the trip details change or the traveller presses "Search again".
 
-import { searchTrip, weatherLabel } from "./api.js";
+import { searchTrip, prefetchSearch, weatherLabel } from "./api.js";
 import { parseDate } from "./planner.js";
 
 const KINDS = ["stay", "things", "guide"];
@@ -49,26 +49,33 @@ function siteName(url) {
   }
 }
 
+// What gets sent to the server. Preferences only go when the survey is on,
+// so the with-survey and trip-only versions stay separate for the study.
+export function searchPayload(trip, dest, refresh = false) {
+  return {
+    destination: dest.name,
+    country: dest.country || null,
+    origin: trip.origin || "London",
+    start: trip.start,
+    end: trip.end,
+    travellers: trip.travellers,
+    budget: trip.budget,
+    preferences: trip.surveyOn ? trip.prefs : null,
+    notes: trip.notes || [],
+    refresh,
+  };
+}
+
+// Starts searches before the workspace opens. The server keeps the answers,
+// so when the workspace asks for the same search it's already done or on its way.
+export function startSearchesEarly(trip, dest, kinds) {
+  for (const kind of kinds) prefetchSearch(kind, searchPayload(trip, dest));
+}
+
 export function setupResults({ trip, dest, save, forecast }) {
   const $ = (id) => document.getElementById(id);
   const state = { view: "plan", loading: {} };
-
-  // What gets sent to the server. Preferences only go when the survey is on,
-  // so the with-survey and trip-only versions stay separate for the study.
-  function payload(refresh = false) {
-    return {
-      destination: dest.name,
-      country: dest.country || null,
-      origin: trip.origin || "London",
-      start: trip.start,
-      end: trip.end,
-      travellers: trip.travellers,
-      budget: trip.budget,
-      preferences: trip.surveyOn ? trip.prefs : null,
-      notes: trip.notes || [],
-      refresh,
-    };
-  }
+  const payload = (refresh = false) => searchPayload(trip, dest, refresh);
 
   // Chat notes are left out of the key, so chatting doesn't start a new search by itself
   function tripKey() {
@@ -164,18 +171,15 @@ export function setupResults({ trip, dest, save, forecast }) {
   }
 
   function subtitle(kind, saved) {
-    const from = trip.origin || "London";
-    const people = `${trip.travellers} ${trip.travellers === 1 ? "traveller" : "travellers"}`;
-    const base = kind === "stay" ? `Return from ${from} for ${people}, within your ${money(trip.budget)} budget.` : `For ${people} in ${dest.name}, within your ${money(trip.budget)} budget.`;
-    const mode = trip.surveyOn ? " Picked using your preferences." : " Picked from your trip details only.";
-    const at = saved?.data?.searched_at ? ` Searched at ${timeOfDay.format(new Date(saved.data.searched_at * 1000))}.` : "";
-    return base + mode + at;
+    const parts = [kind === "stay" ? `From ${trip.origin || "London"}` : dest.name, `${trip.travellers} ${trip.travellers === 1 ? "traveller" : "travellers"}`, `${money(trip.budget)} budget`];
+    parts.push(trip.surveyOn ? "using your preferences" : "from trip details only");
+    return parts.join(", ") + ".";
   }
 
   function waitingText(kind) {
-    if (kind === "stay") return "Comparing flights and hotels from Google Flights and Google Hotels. This usually takes 10 to 20 seconds.";
-    if (kind === "things") return "Looking through Tripadvisor, GetYourGuide, Viator and Reddit for things to do. This can take up to a minute.";
-    return "Reading what travellers say on Reddit, Wikivoyage and gov.uk. This can take up to a minute.";
+    if (kind === "stay") return "Comparing flights and hotels. This takes a few seconds.";
+    if (kind === "things") return "Checking Tripadvisor, GetYourGuide, Viator and Reddit for things to do and their prices. This takes about 20 seconds, and the other tabs work in the meantime.";
+    return "Reading what travellers say on Reddit, Wikivoyage and gov.uk. This takes about 20 seconds.";
   }
 
   // ---------- flights and hotels ----------
@@ -184,70 +188,83 @@ export function setupResults({ trip, dest, save, forecast }) {
     if (data.pick) body.append(pickCard(data.pick));
     if (data.nothing_fits) {
       const parts = [];
-      if (data.cheapest_seen.flight) parts.push(`the cheapest flight was ${money(data.cheapest_seen.flight)}`);
-      if (data.cheapest_seen.hotel) parts.push(`the cheapest stay was ${money(data.cheapest_seen.hotel)}`);
-      body.append(el("p", "results-error", `Nothing I found fits a budget of ${money(trip.budget)}${parts.length ? `: ${parts.join(" and ")}` : ""}. Try other dates, fewer nights or a bigger budget.`));
-    }
-    if (data.removed_over_budget) {
-      body.append(el("p", "hint", `I left out ${data.removed_over_budget} ${data.removed_over_budget === 1 ? "option" : "options"} that would take you over budget.`));
+      if (data.cheapest_seen.flight) parts.push(`flights from ${money(data.cheapest_seen.flight)}`);
+      if (data.cheapest_seen.hotel) parts.push(`hotels from ${money(data.cheapest_seen.hotel)}`);
+      body.append(el("p", "results-error", `Nothing fits ${money(trip.budget)}${parts.length ? ` (${parts.join(", ")})` : ""}. Try other dates or a bigger budget.`));
     }
 
-    // flights
     const flights = data.flights || {};
-    const fSection = section("Flights", flights.links, flights.google_url ? [{ site: "Google Flights", url: flights.google_url }] : []);
+    const people = trip.travellers === 1 ? "1 traveller" : `all ${trip.travellers} travellers`;
+    const fSection = section("Flights", `Return, for ${people}`, flights.links, flights.google_url ? [{ site: "Google Flights", url: flights.google_url }] : []);
     if (flights.error) fSection.append(el("p", "results-error", flights.error));
-    else if (flights.note) fSection.append(el("p", "hint", flights.note));
-    else if (!flights.options?.length) fSection.append(el("p", "hint", "No flights came back that fit. Try the links above to search the sites directly."));
     else {
-      if (flights.price_level) fSection.append(el("p", "hint", `Google says prices for these dates are ${flights.price_level}${flights.typical_range ? `, usually ${money(flights.typical_range[0])} to ${money(flights.typical_range[1])}` : ""}.`));
-      const list = el("ul", "result-list");
-      for (const f of flights.options) list.append(flightCard(f));
-      fSection.append(list);
+      if (flights.note) fSection.append(el("p", "hint", flights.note));
+      if (flights.options?.length) fSection.append(shortList(flights.options, flightCard, 3, "result-list"));
+      else if (!flights.note) fSection.append(el("p", "hint", "No flights fit. Try the links above."));
     }
     body.append(fSection);
 
-    // hotels
     const hotels = data.hotels || {};
-    const hSection = section("Places to stay", hotels.links);
+    const nightsCount = Math.round((parseDate(trip.end) - parseDate(trip.start)) / 86400000);
+    const hSection = section("Places to stay", `${nightsCount} ${nightsCount === 1 ? "night" : "nights"}, total price`, hotels.links);
     if (hotels.error) hSection.append(el("p", "results-error", hotels.error));
     else if (hotels.note) hSection.append(el("p", "hint", hotels.note));
-    else if (!hotels.options?.length) hSection.append(el("p", "hint", "No hotels came back that fit. Try the links above to search the sites directly."));
-    else {
-      const list = el("ul", "result-grid");
-      for (const h of hotels.options) list.append(hotelCard(h));
-      hSection.append(list);
-    }
+    else if (!hotels.options?.length) hSection.append(el("p", "hint", "No places to stay fit. Try the links above."));
+    else hSection.append(shortList(hotels.options, hotelCard, 4, "result-grid"));
     body.append(hSection);
 
-    body.append(el("p", "hint results-foot", "Prices come from Google Flights and Google Hotels, which compare Booking.com, Expedia, Trip.com, the airlines and others. They change often, so check them on the site before booking."));
+    body.append(el("p", "hint results-foot", "Prices from Google Flights and Google Hotels. They change often, so check before you book."));
+  }
+
+  // Shows the first few and hides the rest behind a button, so the page isn't a wall of cards
+  function shortList(items, draw, first, className) {
+    const wrap = el("div");
+    const list = el("ul", className);
+    items.slice(0, first).forEach((item) => list.append(draw(item)));
+    wrap.append(list);
+    if (items.length > first) {
+      const more = el("button", "button button--small button--quiet result-more", `Show ${items.length - first} more`);
+      more.type = "button";
+      more.addEventListener("click", () => {
+        items.slice(first).forEach((item) => list.append(draw(item)));
+        more.remove();
+      });
+      wrap.append(more);
+    }
+    return wrap;
   }
 
   function pickCard(pick) {
     const card = el("div", "pick" + (pick.tight ? " pick--tight" : ""));
-    card.append(el("h3", null, "Best fit for your budget"));
-    const lines = [];
-    if (pick.flight) lines.push(`${pick.flight.airlines.join(" and ")} flights, ${money(pick.flight.price)}`);
-    if (pick.hotel) lines.push(`${pick.hotel.name}, ${money(pick.hotel.total)} for the stay`);
-    card.append(el("p", null, lines.join(" + ")));
-    const left = pick.left >= 0 ? `${money(pick.cost)} in total, leaving ${money(pick.left)} for food, getting around and tickets.` : `${money(pick.cost)} in total, which is ${money(-pick.left)} over your budget.`;
-    card.append(el("p", "pick__money", left));
-    if (pick.tight && pick.left >= 0) card.append(el("p", "pick__warn", `That's tight. I'd allow about ${money(pick.daily_need)} for ${trip.travellers === 1 ? "you" : "your group"} over the trip, so a cheaper hotel might be worth it.`));
+    const top = el("div", "pick__top");
+    top.append(el("h3", null, "Best fit"), el("span", "result-card__price", money(pick.cost)));
+    card.append(top);
+    const parts = [];
+    if (pick.flight) parts.push(`${pick.flight.airlines.join(" and ")} flights`);
+    if (pick.hotel) parts.push(pick.hotel.name);
+    card.append(el("p", null, parts.join(" and ")));
+    if (pick.left >= 0) {
+      card.append(el("p", "pick__money", `${money(pick.left)} left for food, transport and tickets${pick.tight ? ", which is tight" : ""}.`));
+    } else {
+      card.append(el("p", "pick__money", `${money(-pick.left)} over your budget.`));
+    }
     return card;
   }
 
-  function section(title, links = [], more = []) {
+  function section(title, note, links = [], more = []) {
     const box = el("section", "result-section");
     const head = el("div", "result-section__head");
-    head.append(el("h3", null, title));
-    const all = [...(links || []), ...more];
+    const heading = el("div");
+    heading.append(el("h3", null, title));
+    if (note) heading.append(el("p", "hint", note));
+    head.append(heading);
+    const all = [...(links || []), ...more].filter((l) => l.url && l.url.startsWith("https://"));
     if (all.length) {
       const row = el("p", "result-section__links");
       row.append("Compare on ");
       all.forEach((l, i) => {
-        const a = link(l.url, l.site);
-        if (!a) return;
         if (i) row.append(i === all.length - 1 ? " or " : ", ");
-        row.append(a);
+        row.append(link(l.url, l.site));
       });
       head.append(row);
     }
@@ -266,16 +283,11 @@ export function setupResults({ trip, dest, save, forecast }) {
       top.append(img);
     }
     top.append(el("strong", null, f.airlines.join(", ") || "Flight"));
+    if (f.labels?.length) top.append(el("span", "chip-tag", f.labels[0]));
     top.append(el("span", "result-card__price", money(f.price)));
     li.append(top);
     const stops = f.stops === 0 ? "direct" : `${f.stops} ${f.stops === 1 ? "change" : "changes"}`;
-    li.append(el("p", null, `Out ${f.departs} from ${f.from_airport}, lands ${f.arrives} at ${f.to_airport}. ${hours(f.minutes)}, ${stops}.`));
-    li.append(el("p", "hint", `Return price for ${trip.travellers === 1 ? "1 traveller" : `all ${trip.travellers} travellers`}${f.flight_numbers.length ? `. Flights ${f.flight_numbers.join(", ")}` : ""}.`));
-    if (f.labels?.length) {
-      const tags = el("p", "result-card__tags");
-      for (const label of f.labels) tags.append(el("span", "chip-tag", label));
-      li.append(tags);
-    }
+    li.append(el("p", "hint", `${f.departs} ${f.from_airport} to ${f.arrives} ${f.to_airport}, ${hours(f.minutes)}, ${stops}`));
     return li;
   }
 
@@ -293,14 +305,12 @@ export function setupResults({ trip, dest, save, forecast }) {
     top.append(el("span", "result-card__price", money(h.total)));
     li.append(top);
     const bits = [];
-    if (h.stars) bits.push(`${h.stars} star`);
-    if (h.rating) bits.push(`${h.rating}/5${h.reviews ? ` from ${h.reviews.toLocaleString("en-GB")} reviews` : ""}`);
+    if (h.rating) bits.push(`${h.rating} out of 5`);
     bits.push(`${money(h.per_night)} a night`);
-    li.append(el("p", null, bits.join(", ")));
-    if (h.reasons?.length) li.append(el("p", "result-card__why", `Why: ${h.reasons.join(", ")}`));
-    if (h.compared_sites?.length) li.append(el("p", "hint", `Prices from ${h.compared_sites.join(", ")}`));
+    li.append(el("p", "hint", bits.join(", ")));
+    if (h.reasons?.length) li.append(el("p", "result-card__why", h.reasons.slice(0, 2).join(", ")));
     const actions = el("p", "result-card__actions");
-    const booking = link(h.booking_url, "Find on Booking.com");
+    const booking = link(h.booking_url, "Booking.com");
     const site = link(h.website, "Hotel website");
     if (booking) actions.append(booking);
     if (site) actions.append(site);
@@ -311,22 +321,21 @@ export function setupResults({ trip, dest, save, forecast }) {
   // ---------- things to do ----------
 
   function renderThings(body, data) {
-    if (data.summary) body.append(el("p", "results-summary", data.summary));
-    if (!data.items?.length) {
-      body.append(el("p", "hint", "I didn't find anything that fits. Press Search again, or ask the chat for ideas."));
+    const items = (data.items || []).filter((item) => typeof item.price === "number");
+    if (!items.length) {
+      body.append(el("p", "hint", "I couldn't find prices for anything this time. Press Search again, or ask the chat for ideas."));
     } else {
       const list = el("ul", "result-grid");
-      for (const item of data.items) {
+      for (const item of items) {
         const li = el("li", "result-card");
         const top = el("div", "result-card__top");
         top.append(el("strong", null, item.name));
-        top.append(el("span", "result-card__price", item.price === null ? "Price unknown" : item.price === 0 ? "Free" : `${money(item.price)} each`));
+        top.append(el("span", "result-card__price", item.price === 0 ? "Free" : `${money(item.price)} each`));
         li.append(top);
-        const meta = [item.kind, item.duration, item.area].filter(Boolean).join(", ");
-        if (meta) li.append(el("p", "hint", meta));
         if (item.why) li.append(el("p", null, item.why));
-        if (item.rated) li.append(el("p", "result-card__why", item.rated));
-        const a = link(item.url, `See it on ${siteName(item.url)}`);
+        const meta = [item.duration, item.rated].filter(Boolean).join(", ");
+        if (meta) li.append(el("p", "hint", meta));
+        const a = link(item.url, `Book or read more on ${siteName(item.url)}`);
         if (a) li.append(a);
         list.append(li);
       }
@@ -342,25 +351,34 @@ export function setupResults({ trip, dest, save, forecast }) {
     body.append(listSection("Getting around", data.getting_around));
     body.append(listSection("Good to know", data.good_to_know));
 
-    const m = data.money || {};
-    if (m.currency || m.cards || m.daily_cost) {
+    const facts = (title, rows) => {
+      const shown = rows.filter(([, value]) => value);
+      if (!shown.length) return null;
       const box = el("section", "result-section");
-      box.append(el("h3", null, "Money"));
+      box.append(el("h3", null, title));
       const dl = el("dl", "facts");
-      for (const [label, value] of [["Currency", m.currency], ["Cards", m.cards], ["Daily cost", m.daily_cost]]) {
-        if (!value) continue;
-        dl.append(el("dt", null, label), el("dd", null, value));
-      }
+      for (const [label, value] of shown) dl.append(el("dt", null, label), el("dd", null, value));
       box.append(dl);
-      body.append(box);
-    }
+      return box;
+    };
+
+    const m = data.money || {};
+    const moneyBox = facts("Money", [["Currency", m.currency], ["Cards", m.cards], ["Daily cost", m.daily_cost]]);
+    if (moneyBox) body.append(moneyBox);
+
+    // Discounts for the groups they picked in the survey come first
+    const d = data.discounts || {};
+    const who = (trip.surveyOn && trip.prefs?.who) || [];
+    const rows = [["Students", d.students, "student"], ["Over 60s", d.over_60s, "senior"], ["Children", d.children, "family"]];
+    rows.sort((x, y) => who.includes(y[2]) - who.includes(x[2]));
+    const discountBox = facts("Discounts", rows.map(([label, value]) => [label, value]));
+    if (discountBox) body.append(discountBox);
 
     if (data.entry) {
       const box = el("section", "result-section");
       box.append(el("h3", null, "Passports and entry"));
       box.append(el("p", null, data.entry));
-      const gov = link("https://www.gov.uk/foreign-travel-advice", "Check the latest on gov.uk");
-      box.append(gov);
+      box.append(link("https://www.gov.uk/foreign-travel-advice", "Check the latest on gov.uk"));
       body.append(box);
     }
     body.append(sources(data.sources));
@@ -385,13 +403,12 @@ export function setupResults({ trip, dest, save, forecast }) {
         list.append(li);
       }
       box.append(list);
-      box.append(el("p", "hint", "Forecast from Open-Meteo."));
-    } else if (f === null) {
-      box.append(el("p", "hint", "The forecast couldn't load right now."));
+    } else if (typical) {
+      box.append(el("p", null, typical));
+      box.append(el("p", "hint", "The forecast comes out about 16 days before you go. This is what it's usually like."));
     } else {
-      box.append(el("p", "hint", "The forecast only goes about 16 days ahead, so it isn't out yet for your dates."));
+      box.append(el("p", "hint", f === null ? "The forecast couldn't load right now." : "The forecast comes out about 16 days before you go."));
     }
-    if (typical) box.append(el("p", null, `Usually at this time of year: ${typical}`));
     return box;
   }
 
@@ -413,12 +430,12 @@ export function setupResults({ trip, dest, save, forecast }) {
   function sources(list) {
     const box = el("details", "sources");
     if (!list?.length) return box;
-    box.append(el("summary", null, `Where this came from (${list.length} ${list.length === 1 ? "page" : "pages"})`));
+    box.append(el("summary", null, `Sources (${list.length})`));
     const ul = el("ul");
     for (const s of list) {
       const li = el("li");
       const a = link(s.url, s.title || siteName(s.url));
-      if (a) li.append(a, el("span", "hint", ` ${siteName(s.url)}`));
+      if (a) li.append(a);
       ul.append(li);
     }
     box.append(ul);

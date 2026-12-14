@@ -93,8 +93,9 @@ export function interestsFromText(text) {
 
 function activeInterests(trip) {
   if (!trip.surveyOn || !trip.prefs) return [];
-  const fromPost = interestsFromText(trip.prefs.postText);
-  return [...new Set([...(trip.prefs.interests || []), ...fromPost])];
+  const interests = [...(trip.prefs.interests || [])];
+  if ((trip.prefs.who || []).includes("family")) interests.push("family");
+  return [...new Set(interests)];
 }
 
 // ---------- scoring ----------
@@ -249,7 +250,7 @@ export function scheduleDay(trip, day) {
   });
 
   if (clock > toMins(CONFIG.latestFinish)) flags.push(`The day runs until ${toClock(clock)}, later than ${CONFIG.latestFinish}`);
-  if (unknownPrices) flags.push(`${unknownPrices} price${unknownPrices > 1 ? "s are" : " is"} unknown, so the day total may be higher`);
+  if (unknownPrices) flags.push(`${unknownPrices} ${unknownPrices > 1 ? "places don't" : "place doesn't"} list a price, so the day could cost a bit more`);
 
   return { date: day.date, stops, total, flags, centre: dest.centre };
 }

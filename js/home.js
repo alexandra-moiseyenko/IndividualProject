@@ -5,6 +5,7 @@ import { searchCities, prepareDestination } from "./data/world.js";
 import { newId, saveTrip, listTrips, deleteTrip, setCurrentTripId } from "./store.js";
 import { buildPlan, parseDate, toIso } from "./planner.js";
 import { setupIntroChat } from "./intro-chat.js";
+import { startSearchesEarly } from "./results.js";
 
 const form = document.getElementById("trip-form");
 const originInput = document.getElementById("origin");
@@ -177,6 +178,9 @@ form.addEventListener("submit", async (event) => {
   const trip = { id: newId(), ...data, notes, prefs: null, plans: [], activePlan: 0, createdAt: new Date().toISOString() };
   if (!trip.surveyOn) trip.plans = [buildPlan(trip)];
   saveTrip(trip);
+  // Flights, hotels and tips don't need the survey answers, so they can start now.
+  // Without the survey, things to do can start too.
+  startSearchesEarly(trip, getDestination(trip.destination), trip.surveyOn ? ["stay", "guide"] : ["stay", "guide", "things"]);
   setCurrentTripId(trip.id);
   window.location.href = trip.surveyOn ? "survey.html" : "workspace.html";
 });

@@ -25,36 +25,61 @@
 
   <main id="main" class="survey">
     <div class="survey__intro">
-      <h1>What do you enjoy?</h1>
+      <h1>Tell me how you travel</h1>
       <p id="survey-trip">Your answers shape which places I suggest. Every question is optional, and you can change them later from your plan.</p>
     </div>
 
     <form id="survey-form">
       <fieldset>
-        <legend>Interests</legend>
-        <p class="why">Why I ask: places that match these get ranked higher.</p>
+        <legend>Who's going</legend>
+        <p class="why">Tick any that apply. I look for discounts and places that suit you.</p>
+        <div class="chips" id="who-chips"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>How to spend</legend>
+        <p class="why">Decides whether I go for the cheapest options or the best rated ones within your budget.</p>
+        <div class="chips" id="style-chips"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>What you enjoy</legend>
+        <p class="why">Places and activities that match get ranked higher.</p>
         <div class="chips" id="interest-chips"></div>
       </fieldset>
 
       <fieldset>
         <legend>Pace</legend>
-        <p class="why">Why I ask: this sets how many stops go into each day.</p>
-        <div class="options">
-          <label><input type="radio" name="pace" value="relaxed"> Relaxed, about 3 stops a day</label>
-          <label><input type="radio" name="pace" value="balanced" checked> Balanced, about 4 stops a day</label>
-          <label><input type="radio" name="pace" value="packed"> Packed, as much as fits</label>
-        </div>
+        <p class="why">Sets how many stops go into each day.</p>
+        <div class="chips" id="pace-chips"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Where you stay</legend>
+        <p class="why">Used to filter and rank hotels. Leave it blank if you don't mind.</p>
+        <p class="survey__sub">Type of place</p>
+        <div class="chips" id="stay-chips"></div>
+        <p class="survey__sub">Must have</p>
+        <div class="chips" id="musthave-chips"></div>
+        <p class="survey__sub">Area</p>
+        <div class="chips" id="area-chips"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Flights</legend>
+        <p class="why">Cabin bags are added to the price, so there's no surprise at checkout.</p>
+        <div class="chips" id="flight-chips"></div>
       </fieldset>
 
       <fieldset>
         <legend>Food</legend>
-        <p class="why">Why I ask: food stops that don't suit your diet are pushed down the list.</p>
+        <p class="why">Food stops that don't suit your diet are pushed down the list.</p>
         <div class="chips" id="diet-chips"></div>
       </fieldset>
 
       <fieldset data-sensitive>
         <legend>Access</legend>
-        <p class="why">Why I ask: so I can warn you about places that may have steps or long walks. I don't make claims about access I haven't checked.</p>
+        <p class="why">So I can warn you about places that may have steps or long walks. I don't make claims about access I haven't checked.</p>
         <div class="options">
           <label><input type="checkbox" name="stepFree"> I need step-free routes and venues</label>
           <label><input type="checkbox" name="shortWalks"> I'd rather keep walks short</label>
@@ -63,23 +88,13 @@
 
       <fieldset data-sensitive>
         <legend>Faith</legend>
-        <p class="why">Why I ask: to suggest places of worship you might want to visit.</p>
+        <p class="why">To suggest places of worship you might want to visit.</p>
         <div class="options">
           <label><input type="checkbox" name="faithPlaces"> Include places of worship</label>
         </div>
       </fieldset>
 
       <p class="sensitive-note" id="sensitive-note" hidden>Questions about access and faith are switched off in this version while I wait for approval to collect them.</p>
-
-      <fieldset>
-        <legend>A place you saved</legend>
-        <p class="why">Why I ask: describing a post you saved helps me guess what you'd like. Don't paste links or anyone's personal details.</p>
-        <div class="field">
-          <label for="post-text">Describe it in your own words</label>
-          <textarea id="post-text" name="postText" rows="3" placeholder="A rooftop bar with a sunset view over the old town"></textarea>
-          <p class="hint" id="post-hint"></p>
-        </div>
-      </fieldset>
 
       <div class="survey__actions">
         <button class="button" type="submit">Build my itinerary</button>
