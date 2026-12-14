@@ -29,8 +29,9 @@
       <div class="hero__inner hero__inner--split">
         <div class="hero__form">
           <h1 id="hero-title">Plan a trip that fits you</h1>
+          <p class="hero__lede">Flights, hotels and a day-by-day plan in one place, all inside your budget.</p>
 
-          <form id="trip-form" novalidate>
+          <form id="trip-form" class="trip-card" novalidate>
             <p class="trip-sentence">
               I'm going from
               <label class="visually-hidden" for="origin">Flying from</label>
@@ -58,11 +59,18 @@
                 <input type="checkbox" id="survey-on" name="surveyOn" checked>
                 <span>Use my preferences</span>
               </label>
-              <button class="button" type="submit" id="plan-button">Continue to survey</button>
+              <button class="button button--cta" type="submit" id="plan-button">Continue to survey</button>
             </div>
             <p class="hint" id="survey-hint">A short survey about what you enjoy. Every question is optional.</p>
             <p class="form-error" id="form-error" role="alert"></p>
           </form>
+
+          <ul class="trust" aria-label="How I show prices">
+            <li><strong>Real prices</strong> from Google Flights and Google Hotels</li>
+            <li><strong>Totals, not teasers</strong>, with bag fees added if you want</li>
+            <li><strong>No sponsored results</strong> and no booking fees</li>
+            <li><strong>Sources shown</strong> for every tip</li>
+          </ul>
         </div>
 
         <aside class="chat chat--intro" aria-label="Trip chat">
@@ -81,20 +89,30 @@
       </div>
     </section>
 
+    <section class="section" aria-labelledby="ideas-title">
+      <h2 id="ideas-title">Not sure where yet?</h2>
+      <p class="section__lede">Start from one of these and change anything you like.</p>
+      <ul class="ideas" id="ideas">
+        <li><button type="button" class="idea idea--lisbon" data-city="Lisbon, Portugal" data-budget="700"><span class="idea__name">Lisbon</span><span class="idea__note">Hills, trams and custard tarts. Try a long weekend for two on £700.</span></button></li>
+        <li><button type="button" class="idea idea--barcelona" data-city="Barcelona, Spain" data-budget="800"><span class="idea__name">Barcelona</span><span class="idea__note">Gaudí, beaches and late dinners. Try a long weekend for two on £800.</span></button></li>
+        <li><button type="button" class="idea idea--rome" data-city="Rome, Italy" data-budget="850"><span class="idea__name">Rome</span><span class="idea__note">Ruins, piazzas and gelato. Try a long weekend for two on £850.</span></button></li>
+      </ul>
+    </section>
+
     <section class="section" aria-labelledby="how-title">
       <h2 id="how-title">How it works</h2>
       <ol class="steps">
         <li>
           <h3>Tell me the basics</h3>
-          <p>Where you're going, when, who's coming and roughly what you want to spend.</p>
+          <p>Where from, where to, when, who's coming and what you want to spend. Or just type it to the chat.</p>
         </li>
         <li>
-          <h3>Say what you enjoy</h3>
-          <p>Pick your interests, pace and food needs, or describe a place you saved from social media.</p>
+          <h3>Say how you travel</h3>
+          <p>Students, families and over 60s, the kind of hotel you like and what you enjoy. Every question is optional.</p>
         </li>
         <li>
-          <h3>Shape the plan</h3>
-          <p>See the day-by-day schedule, map, weather and costs together. Swap or move anything, or ask the chat.</p>
+          <h3>Compare and shape it</h3>
+          <p>Flights, hotels, things to do and tips side by side with your day-by-day plan. Change anything, or ask the chat.</p>
         </li>
       </ol>
     </section>
@@ -106,7 +124,7 @@
   </main>
 
   <footer class="site-footer">
-    <p>Prototype built for my final year project. Place details are sample data and prices are estimates I have not checked yet.</p>
+    <p>Prototype built for my final year project. Flight and hotel prices come from Google through SerpApi. Itinerary prices for Lisbon, Barcelona and Rome are my own estimates.</p>
   </footer>
 
   <script type="module" src="js/home.js"></script>

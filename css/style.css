@@ -13,6 +13,10 @@
   --teal-dark: #0a464c;
   --route: #f0a202;
   --flag: #b3261e;
+  /* the call to action colour. It's only used for the main button on each page,
+     so it stands out (the isolation effect), and ink on marigold passes AA contrast */
+  --cta: #f0a202;
+  --cta-dark: #d08a00;
   --flag-bg: #fbe9e7;
   --white: #ffffff;
 
@@ -154,6 +158,9 @@ img, svg { display: block; max-width: 100%; }
 }
 .button:hover { background: var(--teal-dark); border-color: var(--teal-dark); color: var(--white); }
 .button[disabled] { opacity: 0.5; cursor: not-allowed; }
+.button--cta { background: var(--cta); border-color: var(--cta); color: var(--ink); min-height: 50px; padding-inline: var(--space-6); font-size: var(--step-1); box-shadow: 0 6px 16px -8px rgba(208, 138, 0, 0.8); }
+.button--cta:hover { background: var(--cta-dark); border-color: var(--cta-dark); color: var(--ink); }
+.button--cta:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 
 .button--quiet {
   background: transparent;
@@ -266,20 +273,70 @@ textarea {
 .trip-sentence #destination { min-width: 5ch; }
 
 .hero h1 {
-  font-size: clamp(var(--step-3), 6vw, var(--step-5));
-  max-width: 14ch;
-  margin-bottom: var(--space-6);
+  font-size: clamp(var(--step-3), 5vw, var(--step-5));
+  max-width: 16ch;
+  margin-bottom: var(--space-2);
+}
+.hero__lede { font-size: var(--step-1); color: var(--muted); margin: 0 0 var(--space-5); max-width: 34ch; }
+
+/* the search is the first thing people look for, so it sits in its own card */
+.trip-card {
+  background: var(--white);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  padding: var(--space-5) var(--space-6) var(--space-4);
+  box-shadow: 0 18px 40px -24px rgba(28, 42, 51, 0.45);
 }
 
 /* the trip form is written as one sentence */
 .trip-sentence {
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: clamp(1.7rem, 3.6vw, 2.9rem);
-  line-height: 1.5;
-  max-width: 30ch;
-  margin: 0 0 var(--space-5);
+  font-size: clamp(1.5rem, 2.6vw, 2.2rem);
+  line-height: 1.55;
+  margin: 0 0 var(--space-4);
 }
+
+.trust {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-5) 0 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-5);
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+.trust li { padding-left: 1.5em; position: relative; }
+.trust li::before { content: ""; position: absolute; left: 0; top: 0.35em; width: 0.9em; height: 0.9em; border-radius: 50%; background: var(--teal); box-shadow: inset 0 0 0 3px var(--white), 0 0 0 1px var(--teal); }
+.trust strong { color: var(--ink); }
+
+.section__lede { color: var(--muted); margin: 0 0 var(--space-5); }
+.ideas { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); }
+.idea {
+  width: 100%;
+  min-height: 190px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  text-align: left;
+  padding: var(--space-5);
+  border: 0;
+  border-radius: var(--radius-panel);
+  color: var(--white);
+  cursor: pointer;
+  font: inherit;
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+.idea:hover, .idea:focus-visible { transform: translateY(-3px); box-shadow: 0 16px 30px -18px rgba(28, 42, 51, 0.7); }
+.idea:focus-visible { outline: 3px solid var(--cta); outline-offset: 3px; }
+.idea__name { font: 800 var(--step-3) var(--font-display); line-height: 1; }
+.idea__note { font-size: var(--step--1); max-width: 30ch; }
+/* each card has its own colours, like a stamp in a passport */
+.idea--lisbon { background: radial-gradient(circle at 80% 15%, #f6c453 0 14%, transparent 14.5%), linear-gradient(160deg, #2f7f8a, #0f5c63 60%, #0a3f44); }
+.idea--barcelona { background: radial-gradient(circle at 85% 18%, #ffd38a 0 12%, transparent 12.5%), linear-gradient(160deg, #c8553d, #9c3b2a 60%, #6e2a1f); }
+.idea--rome { background: radial-gradient(circle at 75% 25%, #f3e1b6 0 13%, transparent 13.5%), linear-gradient(160deg, #8a6d3b, #6b5530 60%, #3f3420); }
 
 .trip-sentence input,
 .trip-sentence select {
@@ -313,9 +370,9 @@ textarea {
 .form-error {
   color: var(--flag);
   font-weight: 500;
-  min-height: 1.5em;
-  margin-top: var(--space-3);
+  margin: var(--space-2) 0 0;
 }
+.form-error:empty { display: none; }
 
 .section {
   max-width: 1100px;
@@ -834,7 +891,7 @@ textarea {
     grid-template-rows: 1fr minmax(260px, 40%);
   }
   .itinerary { grid-row: 1 / span 2; }
-  .chat { grid-column: 2; grid-row: 2; border-left: 0; border-top: 1px solid var(--rule); }
+  .ws-grid .chat { grid-column: 2; grid-row: 2; border-left: 0; border-top: 1px solid var(--rule); }
   .ws-grid--results { grid-template-columns: 1fr minmax(260px, 320px); grid-template-rows: 1fr; }
   .ws-grid--results .chat { grid-row: 1; border-left: 1px solid var(--rule); border-top: 0; }
 }
@@ -849,6 +906,10 @@ textarea {
   .hero { padding: var(--space-7) var(--space-4) var(--space-6); background: var(--paper); }
   .section, .survey { padding: var(--space-6) var(--space-4); }
   .steps { grid-template-columns: 1fr; gap: var(--space-5); }
+  .ideas { grid-template-columns: 1fr; }
+  .idea { min-height: 140px; }
+  .trust { grid-template-columns: 1fr; }
+  .trip-card { padding: var(--space-4); }
   .site-nav { gap: var(--space-3); }
 
   .workspace-body { height: auto; overflow: visible; }
@@ -856,7 +917,7 @@ textarea {
   /* the plan comes first on a phone, then the map, then the chat */
   .itinerary { order: -3; }
   .map-panel { height: 300px; order: -2; }
-  .chat { order: -1; height: 380px; border-top: 1px solid var(--rule); }
+  .ws-grid .chat { order: -1; height: 380px; border-top: 1px solid var(--rule); }
   .itinerary { border-right: 0; }
   .stops-scroll { overflow: visible; }
   .results { order: -3; overflow: visible; }

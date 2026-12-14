@@ -126,6 +126,15 @@ function fillTrip(fields) {
 
 setupIntroChat({ fillTrip, resolveCity, rememberCities, submit: () => form.requestSubmit() });
 
+// The sample city cards fill in the form and take you back up to it
+document.querySelectorAll("#ideas [data-city]").forEach((card) =>
+  card.addEventListener("click", () => {
+    fillTrip({ destinationLabel: card.dataset.city, budget: Number(card.dataset.budget), travellers: 2 });
+    document.getElementById("plan").scrollIntoView({ behavior: "smooth" });
+    destinationInput.focus({ preventScroll: true });
+  }),
+);
+
 // ---------- submitting ----------
 
 function validate(data) {
