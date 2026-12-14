@@ -14,23 +14,23 @@ Then open http://localhost:5500/home.html. The Live Server extension in VS Code 
 
 ## Running the backend (AI chat)
 
-The chat on both pages talks to a small FastAPI server in `backend/`, which holds the AI key so it never reaches the browser. Without it running, the chats fall back to simple rules.
+The chat on both pages talks to a small FastAPI server in `backend/`, which holds the OpenAI key so it never reaches the browser. Without it running, the chats fall back to simple rules.
 
-1. Get a Claude API key from https://console.anthropic.com (Settings, API keys). Alternatively, if you have the `ant` CLI, `ant auth login` signs in without a key.
-2. Copy `backend/.env.example` to `backend/.env` and paste the key after `ANTHROPIC_API_KEY=`. `.env` is in `.gitignore`, so it won't be committed.
-3. In Anaconda Prompt (or any terminal with Python):
+1. Create an API key at https://platform.openai.com/api-keys (the account needs some credit).
+2. Copy `backend/.env.example` to `backend/.env` and paste the key after `OPENAI_API_KEY=`. `.env` is in `.gitignore`, so it won't be committed.
+3. In a terminal with Python (on my PC that's Anaconda's `python.exe`):
 
 ```
-cd path\to\IndividualProject\backend
-pip install -r requirements.txt
-uvicorn main:app --reload --port 8000
+cd backend
+python -m pip install -r requirements.txt
+python -m uvicorn main:app --reload --port 8000
 ```
 
-4. Start the front end as above in a second terminal. http://localhost:8000/api/health should show `{"ok": true}`.
+4. Start the front end on port 5500 (Live Server or `python -m http.server 5500`) in a second terminal. The backend only accepts requests from that port. http://localhost:8000/api/health should show `{"ok": true}`.
 
-How it works: the browser sends the message, the last few chat turns and the current trip (days, stops, costs and the places not yet in the plan). The model replies and can call tools to fill in the trip form (home page) or to add, remove, swap and move stops (workspace). The server checks every tool call against the trip before anything changes, and the browser checks again before applying it, so the AI can't add places that aren't in the list or edit days that don't exist. Survey answers are only sent when the survey is switched on, so the two study versions use the same model with and without preferences.
+How it works: the browser sends the message, the last few chat turns and the current trip (days, stops, costs and the places not yet in the plan). The model replies and can call functions to fill in the trip form (home page) or to add, remove, swap and move stops (workspace). The server checks every function call against the trip before anything changes, and the browser checks again before applying it, so the AI can't add places that aren't in the list or edit days that don't exist. Survey answers are only sent when the survey is switched on, so the two study versions use the same model with and without preferences.
 
-The model is set in `backend/.env` (`MODEL`, default `claude-opus-5-5`) along with how much it thinks (`EFFORT`, default `low` to keep replies quick). Server-side fallbacks are switched on, so if the model declines a request it is retried on another model automatically.
+The model is set in `backend/.env` (`MODEL`, default `gpt-6.3-astra`). `REASONING_EFFORT` is optional.
 
 ## Pages
 
@@ -54,7 +54,7 @@ js/home.js           trip form and saved trips list
 js/survey.js         survey form
 js/workspace.js      draws the workspace and handles edits
 backend/main.py      FastAPI server: AI chat, tools and the checks on tool calls
-backend/.env.example copy to .env and add the API key
+backend/.env.example copy to .env and add the OpenAI key
 ```
 
 ## What is real and what is a placeholder

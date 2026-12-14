@@ -16,7 +16,7 @@ import json
 import logging
 import os
 
-import anthropic
+import openai
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -24,14 +24,25 @@ from pydantic import BaseModel, Field
 
 load_dotenv()
 
-MODEL = os.getenv("MODEL", "claude-opus-5-5")
-EFFORT = os.getenv("EFFORT", "low")
+MODEL = os.getenv("MODEL", "gpt-6.3-astra")
+EFFORT = os.getenv("REASONING_EFFORT", "")  # optional: none, low, medium, high
 MAX_TOOL_ROUNDS = 6
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("waymark")
 
-client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from .env or the environment
+_client = None
+
+
+def get_client() -> openai.OpenAI:
+    """Created on first use, so the server still starts without a key."""
+    global _client
+    if _client is None:
+        if not os.getenv("OPENAI_API_KEY"):
+            raise HTTPException(status_code=500, detail="No AI key found. Add OPENAI_API_KEY to backend/.env and restart the server.")
+        _client = openai.OpenAI()  # reads OPENAI_API_KEY
+    return _client
+
 
 app = FastAPI(title="Waymark API")
 
@@ -170,6 +181,13 @@ WORKSPACE_TOOLS = [
 ]
 
 
+def as_functions(tools: list[dict]) -> list[dict]:
+    return [
+        {"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}}
+        for t in tools
+    ]
+
+
 # ---------- checking tool calls ----------
 
 
@@ -256,26 +274,13 @@ def check_trip_details(args: dict) -> dict:
 # ---------- the chat endpoint ----------
 
 
-def build_messages(req: ChatRequest) -> list[dict]:
-    messages: list[dict] = []
+def build_messages(req: ChatRequest, system: str) -> list[dict]:
+    messages: list[dict] = [{"role": "system", "content": system}]
     for turn in req.history[-12:]:
-        role = "assistant" if turn.role == "bot" else "user"
-        if not turn.text.strip():
-            continue
-        if messages and messages[-1]["role"] == role:
-            messages[-1]["content"] += "\n" + turn.text
-        else:
-            messages.append({"role": role, "content": turn.text})
-    while messages and messages[0]["role"] != "user":
-        messages.pop(0)
-
-    latest = [
-        {"type": "text", "text": "Current trip state:\n" + json.dumps(req.context, ensure_ascii=False)},
-        {"type": "text", "text": req.message},
-    ]
-    if messages and messages[-1]["role"] == "user":
-        messages.append({"role": "assistant", "content": "(no reply)"})
-    messages.append({"role": "user", "content": latest})
+        if turn.text.strip():
+            messages.append({"role": "assistant" if turn.role == "bot" else "user", "content": turn.text})
+    messages.append({"role": "user", "content": "Current trip state:\n" + json.dumps(req.context, ensure_ascii=False)})
+    messages.append({"role": "user", "content": req.message})
     return messages
 
 
@@ -288,50 +293,41 @@ def health():
 def chat(req: ChatRequest):
     intake = req.stage == "intake"
     system = INTAKE_PROMPT if intake else WORKSPACE_PROMPT
-    tools = INTAKE_TOOLS if intake else WORKSPACE_TOOLS
+    tools = as_functions(INTAKE_TOOLS if intake else WORKSPACE_TOOLS)
     checker = None if intake else PlanChecker(req.context)
     trip_details: dict = {}
-    messages = build_messages(req)
+    messages = build_messages(req, system)
+    extra = {"reasoning_effort": EFFORT} if EFFORT else {}
+    client = get_client()
 
     try:
         for _ in range(MAX_TOOL_ROUNDS):
-            response = client.beta.messages.create(
-                model=MODEL,
-                max_tokens=16000,
-                system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-                tools=tools,
-                messages=messages,
-                output_config={"effort": EFFORT},
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-            )
+            response = client.chat.completions.create(model=MODEL, messages=messages, tools=tools, **extra)
+            message = response.choices[0].message
 
-            if response.stop_reason == "refusal":
+            if getattr(message, "refusal", None):
                 return {"reply": "I can't help with that one. Try asking about your trip in a different way.", "actions": []}
 
-            tool_calls = [b for b in response.content if b.type == "tool_use"]
-            if response.stop_reason != "tool_use" or not tool_calls:
-                text = " ".join(b.text for b in response.content if b.type == "text").strip()
+            if not message.tool_calls:
                 return {
-                    "reply": text or "Done.",
+                    "reply": (message.content or "").strip() or "Done.",
                     "actions": checker.actions if checker else [],
                     "trip": trip_details or None,
                 }
 
-            messages.append({"role": "assistant", "content": response.content})
-            results = []
-            for call in tool_calls:
+            messages.append(message.model_dump(exclude_none=True))
+            for call in message.tool_calls:
                 try:
+                    args = json.loads(call.function.arguments or "{}")
                     if intake:
-                        trip_details.update(check_trip_details(call.input))
+                        trip_details.update(check_trip_details(args))
                         result = "Form updated: " + json.dumps(trip_details)
                     else:
-                        result = checker.apply(call.name, call.input)
-                    results.append({"type": "tool_result", "tool_use_id": call.id, "content": result})
-                except ValueError as err:
-                    log.info("Rejected %s %s: %s", call.name, call.input, err)
-                    results.append({"type": "tool_result", "tool_use_id": call.id, "content": f"Not done: {err}", "is_error": True})
-            messages.append({"role": "user", "content": results})
+                        result = checker.apply(call.function.name, args)
+                except (ValueError, json.JSONDecodeError) as err:
+                    log.info("Rejected %s %s: %s", call.function.name, call.function.arguments, err)
+                    result = f"Not done: {err}"
+                messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
 
         return {
             "reply": "I made some changes but ran out of steps. Check the plan and ask again if something is missing.",
@@ -339,17 +335,12 @@ def chat(req: ChatRequest):
             "trip": trip_details or None,
         }
 
-    except TypeError as err:
-        # the SDK raises this when no key is set at all
-        if "authentication" in str(err):
-            raise HTTPException(status_code=500, detail="No AI key found. Add ANTHROPIC_API_KEY to backend/.env and restart the server.")
-        raise
-    except anthropic.AuthenticationError:
-        raise HTTPException(status_code=500, detail="The AI key is missing or wrong. Check backend/.env.")
-    except anthropic.RateLimitError:
-        raise HTTPException(status_code=503, detail="The AI service is busy. Try again in a minute.")
-    except anthropic.APIStatusError as err:
+    except openai.AuthenticationError:
+        raise HTTPException(status_code=500, detail="The OpenAI key is wrong or has been revoked. Check backend/.env.")
+    except openai.RateLimitError:
+        raise HTTPException(status_code=503, detail="The AI service is busy or your OpenAI credit has run out. Try again later.")
+    except openai.APIStatusError as err:
         log.error("AI error %s: %s", err.status_code, err.message)
         raise HTTPException(status_code=502, detail="The AI service returned an error. Try again.")
-    except anthropic.APIConnectionError:
+    except openai.APIConnectionError:
         raise HTTPException(status_code=503, detail="Couldn't reach the AI service. Check your internet connection.")
