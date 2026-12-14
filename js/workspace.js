@@ -33,7 +33,7 @@ function plan() {
 }
 
 function money(n) {
-  return `€${Math.round(n)}`;
+  return `£${Math.round(n)}`;
 }
 
 function toast(text) {
@@ -103,15 +103,15 @@ export const actions = {
       first_day: trip.start,
       last_day: trip.end,
       travellers: trip.travellers,
-      budget_eur: trip.budget,
-      estimated_total_eur: Math.round(result.total),
+      budget_gbp: trip.budget,
+      estimated_total_gbp: Math.round(result.total),
       open_day: state.day + 1,
       preferences: trip.surveyOn ? trip.prefs : null,
       warnings: [...result.flags, ...result.days.flatMap((d) => d.flags)],
       days: result.days.map((d, i) => ({
         day: i + 1,
         date: d.date,
-        total_eur: Math.round(d.total),
+        total_gbp: Math.round(d.total),
         stops: d.stops.map((s) => ({ ...brief(s.place), start: toClock(s.start), end: toClock(s.end), flags: s.flags })),
       })),
       candidates: dest.places.filter((p) => !inPlan.has(p.id)).slice(0, 60).map(brief),
@@ -316,7 +316,7 @@ function renderStops(result) {
 }
 
 function optionLabel({ place, reasons }) {
-  const price = place.price === null ? "price unknown" : place.price === 0 ? "free" : `€${place.price} each`;
+  const price = place.price === null ? "price unknown" : place.price === 0 ? "free" : `£${place.price} each`;
   return `${place.name} (${price}${reasons.length ? ", " + reasons.slice(0, 2).join(", ") : ""})`;
 }
 

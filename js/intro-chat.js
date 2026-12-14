@@ -1,5 +1,5 @@
 // The chat on the home page. It turns a message like
-// "5 days in Tokyo from 3 April for 2 of us, about €1500" into the trip sentence.
+// "5 days in Tokyo from 3 April for 2 of us, about £1500" into the trip sentence.
 // Messages go to my server first. Until that exists, the rules below read the
 // message in the browser, so the chat still works for the demo.
 
@@ -79,7 +79,7 @@ export function readTripMessage(text) {
   else if (/\b(solo|alone|just me|by myself)\b/.test(lower)) out.travellers = 1;
   else if (/\b(couple|my partner|my boyfriend|my girlfriend|my husband|my wife)\b/.test(lower)) out.travellers = 2;
 
-  m = text.match(/[€£$]\s?(\d[\d,]*)/) || lower.match(/(\d[\d,]*)\s*(?:euros?|eur|pounds|gbp|dollars|usd|budget)\b/) || lower.match(/budget (?:of|is)?\s*(\d[\d,]*)/);
+  m = text.match(/[££$]\s?(\d[\d,]*)/) || lower.match(/(\d[\d,]*)\s*(?:euros?|eur|pounds|gbp|dollars|usd|budget)\b/) || lower.match(/budget (?:of|is)?\s*(\d[\d,]*)/);
   if (m) out.budget = Number(m[1].replace(/,/g, ""));
 
   return out;
@@ -152,7 +152,7 @@ export function setupIntroChat({ fillTrip, resolveCity, rememberCities, submit }
     if (found.budget) {
       known.budget = found.budget;
       fillTrip({ budget: found.budget });
-      understood.push(`about €${found.budget}`);
+      understood.push(`about £${found.budget}`);
     }
 
     const missing = [];
@@ -162,7 +162,7 @@ export function setupIntroChat({ fillTrip, resolveCity, rememberCities, submit }
     if (!known.budget) missing.push("roughly what you want to spend");
 
     if (!understood.length) {
-      say("I didn't catch any trip details there. Try something like \"a week in Kyoto from 10 May for 2, around €2000\".");
+      say("I didn't catch any trip details there. Try something like \"a week in Kyoto from 10 May for 2, around £2000\".");
       return;
     }
 
@@ -234,7 +234,7 @@ export function setupIntroChat({ fillTrip, resolveCity, rememberCities, submit }
 
   say("Hi! Where are you thinking of going? Tell me the place, dates, who's coming and your budget, and I'll set up the trip.");
   showSuggestions([
-    { label: "A weekend in Paris for 2, about €700" },
-    { label: "10 days in Tokyo from 3 April, solo, €2500" },
+    { label: "A weekend in Paris for 2, about £700" },
+    { label: "10 days in Tokyo from 3 April, solo, £2500" },
   ]);
 }

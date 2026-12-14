@@ -105,7 +105,7 @@ export function scorePlace(place, trip) {
 
   // Budget is a trip detail, so it counts in both modes.
   const perPersonPerDay = trip.budget / trip.travellers / Math.max(1, tripDays(trip).length);
-  if (place.price !== null && perPersonPerDay < 40 && place.price > 20) score -= 0.4;
+  if (place.price !== null && perPersonPerDay < 35 && place.price > 17) score -= 0.4;
   if (place.price === 0) {
     score += 0.1;
     reasons.push("free");
@@ -259,7 +259,7 @@ export function checkPlan(trip, plan) {
   const total = days.reduce((sum, d) => sum + d.total, 0);
   const flags = [];
   const limit = trip.budget * (1 + CONFIG.budgetTolerance);
-  if (total > limit) flags.push(`This plan comes to about €${Math.round(total)}, over your budget of €${trip.budget}`);
+  if (total > limit) flags.push(`This plan comes to about £${Math.round(total)}, over your budget of £${trip.budget}`);
   const stopFlags = days.reduce((n, d) => n + d.stops.filter((s) => s.flags.length).length, 0);
   return { days, total, flags, stopFlags, overBudget: total > trip.budget };
 }

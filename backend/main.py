@@ -78,7 +78,7 @@ INTAKE_PROMPT = """You are the trip planning assistant on Waymark, a travel plan
 On this page you help the traveller describe their trip so the website can fill in the trip form.
 
 The form needs: destination (a city or town anywhere in the world), first day, last day,
-number of travellers and a total budget in euros.
+number of travellers and a total budget in pounds.
 
 Whenever the traveller gives you any of these, call set_trip_details with what you know,
 using ISO dates (YYYY-MM-DD). Work out dates from what they say, using today's date from the
@@ -122,7 +122,7 @@ INTAKE_TOOLS = [
                 "start": {"type": "string", "description": "First day, YYYY-MM-DD"},
                 "end": {"type": "string", "description": "Last day, YYYY-MM-DD"},
                 "travellers": {"type": "integer", "minimum": 1},
-                "budget": {"type": "integer", "minimum": 1, "description": "Total budget in euros"},
+                "budget": {"type": "integer", "minimum": 1, "description": "Total budget in pounds"},
             },
             "additionalProperties": False,
         },

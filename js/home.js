@@ -123,7 +123,7 @@ function validate(data) {
   if (!data.start || !data.end) return "Choose the first and last day of your trip.";
   if (data.end < data.start) return "The last day needs to be on or after the first day.";
   if (!(data.travellers >= 1)) return "Enter at least 1 traveller.";
-  if (!(data.budget >= 50)) return "Enter a budget of at least €50.";
+  if (!(data.budget >= 50)) return "Enter a budget of at least £50.";
   return "";
 }
 
@@ -198,7 +198,7 @@ function renderSaved() {
         <button class="button button--small button--quiet" type="button">Delete</button>
       </div>`;
     li.querySelector("strong").textContent = `${dest ? dest.name : "Unknown place"}, ${dateFormat.format(parseDate(trip.start))} to ${dateFormat.format(parseDate(trip.end))}`;
-    li.querySelector(".hint").textContent = `${trip.travellers} ${trip.travellers === 1 ? "traveller" : "travellers"}, €${trip.budget} budget, ${trip.plans.length} ${trip.plans.length === 1 ? "plan" : "plans"}`;
+    li.querySelector(".hint").textContent = `${trip.travellers} ${trip.travellers === 1 ? "traveller" : "travellers"}, £${trip.budget} budget, ${trip.plans.length} ${trip.plans.length === 1 ? "plan" : "plans"}`;
     li.querySelector("a").addEventListener("click", () => setCurrentTripId(trip.id));
     li.querySelector("button").addEventListener("click", () => {
       deleteTrip(trip.id);

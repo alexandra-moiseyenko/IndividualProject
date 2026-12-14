@@ -152,7 +152,7 @@ export async function prepareDestination(city) {
   saveSearchedDestination(city.key, {
     name: city.name,
     country: city.country,
-    currency: "EUR",
+    currency: "GBP",
     centre: city.centre,
     checked: new Date().toISOString().slice(0, 10),
     source: "OpenStreetMap",
