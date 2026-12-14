@@ -44,6 +44,17 @@ Preferences are only sent when the survey is on, and the last few chat messages 
 
 To make it quicker, flights, hotels and good to know start as soon as the trip form is sent, while the traveller is still on the survey (things to do starts then too if the survey is off). The server keeps SerpApi answers for 6 hours and re-ranks them when the survey answers change, so editing preferences doesn't use another search. If the workspace asks for a search that's still running, it waits for that one instead of starting a second. Results are also saved with the trip, so reopening it doesn't search again. "Search again" runs the open tab again with fresh prices.
 
+## Tests
+
+The backend tests use fake OpenAI and SerpApi answers, so they don't use any credit:
+
+```
+cd backend
+python -m pytest tests
+```
+
+They check that nothing over budget gets through, that survey answers change the search, that searches are reused, that prices like "From €12,50" are read properly, that activities without a price are dropped, and that the chat can't make changes to days or places that don't exist.
+
 ## Pages
 
 - `home.html` is where a traveller enters the trip details as one sentence (destination, dates, travellers, budget), or types them to the chat beside it. The destination box searches any city in the world, and trips can be any length. The "Use my preferences" switch decides whether they go through the survey or straight to the plan. This is the switch I need for comparing the two versions in objectives 3 and 4.
@@ -85,4 +96,4 @@ backend/.env.example copy to .env and add the OpenAI and SerpApi keys
 1. Move the planner rules to the server so both study versions use exactly the same logic.
 2. Log response times for each chat request (objective 2).
 3. Check the place data and add the dates it was checked.
-4. Tests for the planner and the backend tool checks (budget, opening hours, edits landing on the right day).
+4. Tests for the planner in the browser (budget, opening hours, edits landing on the right day). The backend has tests now.
