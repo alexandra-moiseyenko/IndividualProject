@@ -439,7 +439,15 @@ export function setupResults({ trip, dest, save, forecast }) {
     const ul = el("ul");
     for (const s of list) {
       const li = el("li");
-      const a = link(s.url, s.title || siteName(s.url));
+      // the search often gives no page title, so show the site and the page path instead of the whole address
+      let label = s.title && s.title !== s.url ? s.title : siteName(s.url);
+      if (label === siteName(s.url)) {
+        try {
+          const path = decodeURIComponent(new URL(s.url).pathname).split("/").filter(Boolean).pop();
+          if (path) label += `: ${path.replace(/[-_]+/g, " ").replace(/\.\w+$/, "").slice(0, 60)}`;
+        } catch {}
+      }
+      const a = link(s.url, label);
       if (a) li.append(a);
       ul.append(li);
     }
