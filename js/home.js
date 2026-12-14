@@ -192,11 +192,12 @@ form.addEventListener("submit", async (event) => {
   const trip = { id: newId(), ...data, notes, prefs: null, plans: [], activePlan: 0, createdAt: new Date().toISOString() };
   if (!trip.surveyOn) trip.plans = [buildPlan(trip)];
   saveTrip(trip);
-  // Flights, hotels and tips don't need the survey answers, so they can start now.
-  // Without the survey, things to do can start too.
-  // With the survey on, flights and hotels wait for the answers, because some of them
-  // (cabin bags, free cancellation) change the search and would use a second one.
-  startSearchesEarly(trip, getDestination(trip.destination), trip.surveyOn ? ["guide"] : ["stay", "guide", "things"]);
+  // Without the survey, every search can start now. With it, only Good to know starts,
+  // because survey answers (cabin bags, free cancellation) change the flight and hotel search
+  // and would use a second one. It's logged as survey-pending as the survey isn't done yet.
+  const dest = getDestination(trip.destination);
+  if (trip.surveyOn) startSearchesEarly(trip, dest, ["guide"], "survey-pending");
+  else startSearchesEarly(trip, dest, ["stay", "guide", "things"]);
   setCurrentTripId(trip.id);
   window.location.href = trip.surveyOn ? "survey.html" : "workspace.html";
 });

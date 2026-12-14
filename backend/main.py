@@ -93,8 +93,8 @@ async def time_requests(request: Request, call_next):
     response = await call_next(request)
     ms = round((time.perf_counter() - started) * 1000)
     mode = request.headers.get("X-Study-Mode", "")
-    mode = mode if mode in ("survey", "survey-skipped", "trip-only") else "unknown"
-    cached = "yes" if response.headers.get("X-Cache") == "hit" else "no"
+    mode = mode if mode in ("survey", "survey-skipped", "survey-pending", "trip-only") else "unknown"
+    cached = {"hit": "yes", "reused": "reused"}.get(response.headers.get("X-Cache"), "no")
     try:
         TIMINGS.parent.mkdir(exist_ok=True)
         new = not TIMINGS.exists()
@@ -116,7 +116,7 @@ def timings():
     groups: dict[tuple, list[int]] = {}
     with TIMINGS.open() as f:
         for row in csv.DictReader(f):
-            if row["status"] == "200" and row.get("cached") != "yes":
+            if row["status"] == "200" and row.get("cached") == "no":
                 groups.setdefault((row["endpoint"], row["mode"]), []).append(int(row["ms"]))
     summary = [
         {"endpoint": e, "mode": m, "count": len(v), "median_ms": round(statistics.median(v)), "slowest_ms": max(v)}
@@ -462,7 +462,7 @@ def chat(req: ChatRequest):
 def _search(make):
     try:
         data = make()
-        return JSONResponse(data, headers={"X-Cache": "hit" if search.last_was_cached() else "miss"})
+        return JSONResponse(data, headers={"X-Cache": search.cache_state()})
     except search.SearchError as err:
         raise HTTPException(status_code=422, detail=str(err))
     except openai.OpenAIError as err:

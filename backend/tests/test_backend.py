@@ -216,5 +216,9 @@ def test_requests_are_timed(tmp_path, monkeypatch):
     assert lines[0] == "time_utc,endpoint,mode,cached,status,ms"
     assert ",/api/search/stay,survey,no,200," in lines[1]
     assert ",unknown,yes,200," in lines[2]  # the same search again comes from the cache
+    # new survey answers only re-rank the saved Google results, so that isn't counted as a real search
+    changed = {**TRIP, "preferences": {"budgetStyle": "treat"}}
+    client.post("/api/search/stay", json=changed, headers={"X-Study-Mode": "survey"})
+    assert ",/api/search/stay,survey,reused,200," in (tmp_path / "timings.csv").read_text().splitlines()[3]
     summary = client.get("/api/timings").json()["summary"]
     assert [(s["mode"], s["count"]) for s in summary] == [("survey", 1)]  # cached answers left out

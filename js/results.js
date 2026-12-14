@@ -70,8 +70,9 @@ export function searchPayload(trip, dest, refresh = false) {
 
 // Starts searches before the workspace opens. The server keeps the answers,
 // so when the workspace asks for the same search it's already done or on its way.
-export function startSearchesEarly(trip, dest, kinds) {
-  for (const kind of kinds) prefetchSearch(kind, searchPayload(trip, dest));
+// mode is for the timing log when the study version isn't settled yet
+export function startSearchesEarly(trip, dest, kinds, mode) {
+  for (const kind of kinds) prefetchSearch(kind, { ...searchPayload(trip, dest), ...(mode && { study_mode: mode }) });
 }
 
 export function setupResults({ trip, dest, save, forecast }) {
@@ -81,7 +82,7 @@ export function setupResults({ trip, dest, save, forecast }) {
 
   // Chat notes are left out of the key, so chatting doesn't start a new search by itself
   function tripKey() {
-    const { notes, refresh, ...rest } = payload();
+    const { notes, refresh, study_mode, ...rest } = payload();
     return JSON.stringify(rest);
   }
 

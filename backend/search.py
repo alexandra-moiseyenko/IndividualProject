@@ -76,6 +76,7 @@ def cached(key: str, refresh: bool, make):
         if not refresh and key in _cache and now - _cache[key][0] < CACHE_SECONDS:
             _last.hit = True
             return _cache[key][1]
+        _last.reused = False
         value = make()
         _cache[key] = (time.time(), value)
         _last.hit = False
@@ -84,6 +85,20 @@ def cached(key: str, refresh: bool, make):
 
 def last_was_cached() -> bool:
     return getattr(_last, "hit", False)
+
+
+def cache_state() -> str:
+    """hit: the whole answer was saved. reused: only re-ranked from saved Google results
+    (e.g. after changing the survey). miss: a real search."""
+    if last_was_cached():
+        return "hit"
+    return "reused" if getattr(_last, "reused", False) else "miss"
+
+
+def _run_noting_cache(fn, *args):
+    # runs in a worker thread, so the cache flag has to be read there
+    value = fn(*args)
+    return value, last_was_cached()
 
 
 def cache_key(kind: str, req: SearchRequest) -> str:
@@ -501,10 +516,11 @@ def rank_hotels(options: list[dict], prefs: dict | None, limit: int) -> list[dic
 def search_stay(req: SearchRequest, client_fn, model: str) -> dict:
     check_dates(req)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        flights_job = pool.submit(search_flights, req, client_fn, model)
-        hotels_job = pool.submit(search_hotels, req)
-        flights, flights_error = _result(flights_job)
-        hotels, hotels_error = _result(hotels_job)
+        flights_job = pool.submit(_run_noting_cache, search_flights, req, client_fn, model)
+        hotels_job = pool.submit(_run_noting_cache, search_hotels, req)
+        (flights, flights_saved), flights_error = _result(flights_job)
+        (hotels, hotels_saved), hotels_error = _result(hotels_job)
+    _last.reused = bool(flights_saved and hotels_saved)
 
     if flights_error and hotels_error and flights_error == hotels_error:
         raise SearchError(flights_error)
@@ -566,10 +582,10 @@ def _result(job):
     try:
         return job.result(), None
     except SearchError as err:
-        return None, str(err)
+        return (None, False), str(err)
     except Exception:  # anything unexpected shouldn't take down the other half
         log.exception("Search failed")
-        return None, "Something went wrong with this search. Try again."
+        return (None, False), "Something went wrong with this search. Try again."
 
 
 # ---------- things to do and good to know (web search) ----------
