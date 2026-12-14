@@ -868,6 +868,8 @@ textarea {
 .result-card__image { max-width: none; width: calc(100% + 2 * var(--space-4)); margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) var(--space-2); height: 140px; object-fit: cover; border-radius: var(--radius-small) var(--radius-small) 0 0; background: var(--land); }
 .result-card__why { color: var(--teal-dark); }
 .result-card__warn { color: var(--flag); font-size: var(--step--1); }
+.result-card--ghost { min-height: 96px; border-style: dashed; background: linear-gradient(90deg, var(--white) 0%, var(--land) 50%, var(--white) 100%) 0 0 / 200% 100%; animation: ghost 1.4s linear infinite; }
+@keyframes ghost { to { background-position: -200% 0; } }
 .result-card__warn::before { content: "! "; font-weight: 700; }
 .result-card__tags { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .result-card__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: auto !important; padding-top: var(--space-1); }

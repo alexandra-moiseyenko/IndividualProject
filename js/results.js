@@ -156,6 +156,11 @@ export function setupResults({ trip, dest, save, forecast }) {
 
     if (state.loading[kind]) {
       body.append(el("p", "results-wait", waitingText(kind)));
+      // grey cards where the results will go, so the page doesn't look empty while it waits
+      const ghost = el("ul", kind === "stay" ? "result-list" : "result-grid");
+      ghost.setAttribute("aria-hidden", "true");
+      for (let i = 0; i < (kind === "stay" ? 3 : 6); i++) ghost.append(el("li", "result-card result-card--ghost"));
+      body.append(ghost);
       return;
     }
     if (saved?.error) {
@@ -290,7 +295,8 @@ export function setupResults({ trip, dest, save, forecast }) {
     top.append(el("span", "result-card__price", money(f.price)));
     li.append(top);
     const stops = f.stops === 0 ? "direct" : `${f.stops} ${f.stops === 1 ? "change" : "changes"}`;
-    li.append(el("p", "hint", `${f.departs} ${f.from_airport} to ${f.arrives} ${f.to_airport}, ${hours(f.minutes)}, ${stops}`));
+    const each = trip.travellers > 1 ? `, ${money(f.price / trip.travellers)} each` : "";
+    li.append(el("p", "hint", `${f.departs} ${f.from_airport} to ${f.arrives} ${f.to_airport}, ${hours(f.minutes)}, ${stops}${each}`));
     for (const w of f.warnings || []) li.append(el("p", "result-card__warn", w));
     return li;
   }
@@ -311,6 +317,7 @@ export function setupResults({ trip, dest, save, forecast }) {
     const bits = [];
     if (h.rating) bits.push(`${h.rating} out of 5`);
     bits.push(`${money(h.per_night)} a night`);
+    if (trip.travellers > 1) bits.push(`${money(h.total / trip.travellers)} each`);
     li.append(el("p", "hint", bits.join(", ")));
     if (h.reasons?.length) li.append(el("p", "result-card__why", h.reasons.slice(0, 2).join(", ")));
     const actions = el("p", "result-card__actions");
