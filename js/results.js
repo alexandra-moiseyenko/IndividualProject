@@ -125,7 +125,10 @@ export function setupResults({ trip, dest, save, forecast }) {
 
   function show(view) {
     state.view = view;
-    document.querySelectorAll("#view-tabs [data-view]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
+    tabs.forEach((b) => {
+      b.setAttribute("aria-selected", String(b.dataset.view === view));
+      b.tabIndex = b.dataset.view === view ? 0 : -1;
+    });
     const results = view !== "plan";
     $("results").scrollTop = 0;
     if (window.matchMedia("(max-width: 760px)").matches) document.getElementById("view-tabs").scrollIntoView({ block: "start" });
@@ -138,7 +141,18 @@ export function setupResults({ trip, dest, save, forecast }) {
     else window.dispatchEvent(new Event("resize")); // lets Leaflet redraw the map at its size
   }
 
-  document.querySelectorAll("#view-tabs [data-view]").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
+  const tabs = [...document.querySelectorAll("#view-tabs [data-view]")];
+  tabs.forEach((b, i) => {
+    b.addEventListener("click", () => show(b.dataset.view));
+    // left and right arrows move between tabs, as screen reader users expect from a tab list
+    b.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      const next = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+      next.focus();
+      show(next.dataset.view);
+    });
+  });
+  tabs.forEach((b) => (b.tabIndex = b.dataset.view === "plan" ? 0 : -1));
   $("results-refresh").addEventListener("click", () => {
     if (state.view !== "plan" && !state.loading[state.view]) run(state.view, true);
   });
