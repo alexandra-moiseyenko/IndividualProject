@@ -291,6 +291,7 @@ def search_flights(req: SearchRequest, client_fn, model: str) -> dict:
                 "minutes": item.get("total_duration"),
                 "stops": len(legs) - 1,
                 "flight_numbers": [leg.get("flight_number") for leg in legs if leg.get("flight_number")],
+                "warnings": flight_warnings(item, legs),
             }
         )
 
@@ -307,7 +308,7 @@ def search_flights(req: SearchRequest, client_fn, model: str) -> dict:
         if daytime:
             options = daytime
     if "cabin bag" in wanted:
-        notes.append("Prices include a cabin bag each.")
+        notes.append("Cabin bag fees are added where the airline publishes them. Check the bag price on the booking site before paying.")
 
     insights = body.get("price_insights") or {}
     return {
@@ -321,6 +322,28 @@ def search_flights(req: SearchRequest, client_fn, model: str) -> dict:
     }
 
 
+def flight_warnings(item: dict, legs: list[dict]) -> list[str]:
+    """Things people say comparison sites hide: tight or overnight changes, a different
+    airline flying the plane, and flights that are often late."""
+    out = []
+    for stop in item.get("layovers") or []:
+        mins = stop.get("duration") or 0
+        where = stop.get("name") or stop.get("id") or "the change"
+        if stop.get("overnight"):
+            out.append(f"Overnight change at {where}")
+        elif mins and mins < 60:
+            out.append(f"Only {mins} min to change at {where}")
+        elif mins >= 300:
+            out.append(f"{mins // 60}h wait at {where}")
+    for leg in legs:
+        for ext in leg.get("extensions") or []:
+            if isinstance(ext, str) and ext.lower().startswith("operated by") and ext not in out:
+                out.append(ext)
+        if leg.get("often_delayed_by_over_30_min"):
+            out.append(f"{leg.get('flight_number') or 'One flight'} is often over 30 min late")
+    return out[:3]
+
+
 def rank_flights(options: list[dict], limit: int) -> list[dict]:
     """Sorts by a mix of price, time and changes, and labels the cheapest and quickest."""
     if not options:
@@ -329,7 +352,7 @@ def rank_flights(options: list[dict], limit: int) -> list[dict]:
     quickest = min(o["minutes"] or 10_000 for o in options)
     for o in options:
         minutes = o["minutes"] or quickest * 2
-        o["score"] = (o["price"] / cheapest) + 0.5 * (minutes / quickest) + 0.25 * o["stops"]
+        o["score"] = (o["price"] / cheapest) + 0.5 * (minutes / quickest) + 0.25 * o["stops"] + 0.15 * len(o.get("warnings") or [])
         o["labels"] = []
         if o["price"] == cheapest:
             o["labels"].append("Cheapest")
@@ -406,8 +429,9 @@ def search_hotels(req: SearchRequest) -> dict:
 
 # survey "must have" answers and the words Google Hotels uses for them
 AMENITY_WORDS = {
-    "breakfast": ["breakfast"],
-    "wifi": ["wi-fi", "wifi"],
+    # "Breakfast ($)" means you pay extra, so only count the free ones
+    "breakfast": ["free breakfast", "breakfast included"],
+    "wifi": ["free wi-fi", "free wifi"],
     "air conditioning": ["air conditioning"],
     "pool": ["pool"],
     "kitchen": ["kitchen"],
@@ -609,8 +633,10 @@ Cover:
 - money: currency, whether cards are taken, a rough daily cost for a mid-range traveller in pounds.
 - typical_weather: what the weather is usually like there in the month of the trip.
 - entry: a short summary for British passport holders from gov.uk, and say to check gov.uk before going.
-- discounts: discounts for students, over 60s and children (which cards or ID work, free
-  entry ages, family tickets, city passes). One or two sentences each.
+- discounts: specific discounts for students, over 60s and children at this place: name the
+  card or pass, the sights that give money off and the ages or prices where you find them
+  (for example "Under 12s go free at X; the Y card gives 20% off museums"). Don't write
+  general advice like "ask for discounts".
 
 Answer only with JSON, no other text:
 {"getting_around": [{"title": "", "text": ""}], "good_to_know": [{"title": "", "text": ""}],
@@ -649,20 +675,30 @@ PRICE_RATES = {"£": 1.0, "€": 0.86, "$": 0.79, "eur": 0.86, "usd": 0.79, "gbp
 
 def read_price(value, text) -> float | None:
     """The model's number if it gave one, otherwise the number in the price text it copied."""
-    if isinstance(value, (int, float)) and value >= 0:
+    if isinstance(value, (int, float)) and value > 0:
         return float(value)
-    for raw in (value, text):
+    for raw in (text, value):
         if not isinstance(raw, str):
             continue
-        lower = raw.lower()
-        if "free" in lower:
+        lower = raw.lower().strip()
+        # "Free" or "Free entry", but not "free cancellation"
+        if re.match(r"^(free|no charge)\b(?!\s+cancel)", lower):
             return 0.0
-        match = re.search(r"(\d+(?:[.,]\d{1,2})?)", raw.replace(",", ""))
-        if not match:
+        number = re.search(r"\d[\d,.]*", raw)
+        if not number:
             continue
+        digits = number.group(0).rstrip(".,")
+        if re.fullmatch(r"\d+,\d{2}", digits):  # "12,50" is a decimal comma
+            digits = digits.replace(",", ".")
+        else:
+            digits = digits.replace(",", "")  # "1,250" is a thousands comma
         rate = next((r for sign, r in PRICE_RATES.items() if sign in lower), None)
         if rate is not None:
-            return round(float(match.group(1)) * rate, 2)
+            try:
+                return round(float(digits) * rate, 2)
+            except ValueError:
+                continue
+    # the model said 0 but gave nothing to back it up, so treat it as no price
     return None
 
 
@@ -718,6 +754,8 @@ def web_guide(kind: str, req: SearchRequest, client_fn, model: str, effort: str)
             if not isinstance(it, dict) or not it.get("name"):
                 continue
             price = read_price(it.get("price_gbp"), it.get("price_text"))
+            if price is None and it.get("price_gbp") == 0 and str(it.get("kind", "")).lower() == "free":
+                price = 0.0
             if price is None:
                 continue  # no price found, so it isn't shown
             if price > limit:

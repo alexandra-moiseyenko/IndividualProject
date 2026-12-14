@@ -368,13 +368,19 @@ function renderAddStop() {
   box.append(label, select);
 }
 
+// The whole trip cost: the best fit flights and hotel from the search, plus the itinerary.
+// Leaving the travel out made "left" look much bigger than it really is.
 function renderBudget(result) {
-  const pct = Math.min(100, (result.total / trip.budget) * 100);
+  const pick = trip.search?.stay?.data?.pick;
+  const travel = pick ? pick.cost : 0;
+  const total = result.total + travel;
+  const pct = Math.min(100, (total / trip.budget) * 100);
   $("budget-fill").style.width = `${pct}%`;
-  $("budget").classList.toggle("budget--over", result.overBudget);
-  $("budget-spent").textContent = `${money(result.total)} of ${money(trip.budget)}`;
-  $("budget-day").textContent = `This day: ${money(result.days[state.day].total)}`;
-  const left = trip.budget - result.total;
+  $("budget-travel").style.width = `${Math.min(100, (travel / trip.budget) * 100)}%`;
+  $("budget").classList.toggle("budget--over", total > trip.budget * 1.05);
+  $("budget-spent").textContent = `${money(total)} of ${money(trip.budget)}`;
+  $("budget-day").textContent = pick ? `Flights and hotel ${money(travel)}, plan ${money(result.total)}` : `Plan ${money(result.total)}, flights and hotel not found yet`;
+  const left = trip.budget - total;
   $("budget-left").textContent = left >= 0 ? `${money(left)} left` : `${money(-left)} over`;
 }
 
@@ -440,7 +446,15 @@ function render() {
 }
 
 const chat = setupChat(actions);
-const results = setupResults({ trip, dest, save: () => saveTrip(trip), forecast: () => state.forecast });
+const results = setupResults({
+  trip,
+  dest,
+  save: () => {
+    saveTrip(trip);
+    renderBudget(checkPlan(trip, plan()));
+  },
+  forecast: () => state.forecast,
+});
 setupMap();
 render();
 loadWeather();

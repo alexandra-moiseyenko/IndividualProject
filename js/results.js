@@ -213,7 +213,8 @@ export function setupResults({ trip, dest, save, forecast }) {
     else hSection.append(shortList(hotels.options, hotelCard, 4, "result-grid"));
     body.append(hSection);
 
-    body.append(el("p", "hint results-foot", "Prices from Google Flights and Google Hotels. They change often, so check before you book."));
+    const checked = data.searched_at ? ` at ${timeOfDay.format(new Date(data.searched_at * 1000))}` : "";
+    body.append(el("p", "hint results-foot", `Prices checked on Google Flights and Google Hotels${checked}. They can change once you click through, so check the total before you pay. There are no sponsored results here, and I don't earn anything from the links.`));
   }
 
   // Shows the first few and hides the rest behind a button, so the page isn't a wall of cards
@@ -288,6 +289,7 @@ export function setupResults({ trip, dest, save, forecast }) {
     li.append(top);
     const stops = f.stops === 0 ? "direct" : `${f.stops} ${f.stops === 1 ? "change" : "changes"}`;
     li.append(el("p", "hint", `${f.departs} ${f.from_airport} to ${f.arrives} ${f.to_airport}, ${hours(f.minutes)}, ${stops}`));
+    for (const w of f.warnings || []) li.append(el("p", "result-card__warn", w));
     return li;
   }
 
@@ -367,10 +369,10 @@ export function setupResults({ trip, dest, save, forecast }) {
     if (moneyBox) body.append(moneyBox);
 
     // Discounts for the groups they picked in the survey come first
+    // only the groups they said apply, or all three if they didn't say
     const d = data.discounts || {};
     const who = (trip.surveyOn && trip.prefs?.who) || [];
-    const rows = [["Students", d.students, "student"], ["Over 60s", d.over_60s, "senior"], ["Children", d.children, "family"]];
-    rows.sort((x, y) => who.includes(y[2]) - who.includes(x[2]));
+    const rows = [["Students", d.students, "student"], ["Over 60s", d.over_60s, "senior"], ["Children", d.children, "family"]].filter((r) => !who.length || who.includes(r[2]));
     const discountBox = facts("Discounts", rows.map(([label, value]) => [label, value]));
     if (discountBox) body.append(discountBox);
 
@@ -428,8 +430,8 @@ export function setupResults({ trip, dest, save, forecast }) {
   }
 
   function sources(list) {
+    if (!list?.length) return document.createDocumentFragment();
     const box = el("details", "sources");
-    if (!list?.length) return box;
     box.append(el("summary", null, `Sources (${list.length})`));
     const ul = el("ul");
     for (const s of list) {

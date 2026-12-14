@@ -637,7 +637,8 @@ textarea {
   background: var(--white);
 }
 .budget__row { display: flex; justify-content: space-between; font-size: var(--step--1); }
-.budget__bar { height: 10px; border-radius: 999px; background: var(--land); overflow: hidden; margin-top: var(--space-2); }
+.budget__bar { position: relative; height: 10px; border-radius: 999px; background: var(--land); overflow: hidden; margin-top: var(--space-2); }
+.budget__travel { position: absolute; inset: 0 auto 0 0; background: var(--ink); transition: width 0.3s; }
 .budget__fill { height: 100%; background: var(--teal); transition: width 0.3s; }
 .budget--over .budget__fill { background: var(--flag); }
 
@@ -807,6 +808,8 @@ textarea {
 .result-card__logo { width: 28px; height: 28px; object-fit: contain; }
 .result-card__image { width: calc(100% + 2 * var(--space-4)); margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) var(--space-2); height: 140px; object-fit: cover; border-radius: var(--radius-small) var(--radius-small) 0 0; background: var(--land); }
 .result-card__why { color: var(--teal-dark); }
+.result-card__warn { color: var(--flag); font-size: var(--step--1); }
+.result-card__warn::before { content: "! "; font-weight: 700; }
 .result-card__tags { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .result-card__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: auto !important; padding-top: var(--space-1); }
 .chip-tag { background: var(--land); border-radius: var(--radius-small); padding: 0 var(--space-2); font-weight: 500; }
@@ -850,7 +853,9 @@ textarea {
 
   .workspace-body { height: auto; overflow: visible; }
   .ws-grid { display: flex; flex-direction: column; }
-  .map-panel { height: 320px; order: -2; }
+  /* the plan comes first on a phone, then the map, then the chat */
+  .itinerary { order: -3; }
+  .map-panel { height: 300px; order: -2; }
   .chat { order: -1; height: 380px; border-top: 1px solid var(--rule); }
   .itinerary { border-right: 0; }
   .stops-scroll { overflow: visible; }

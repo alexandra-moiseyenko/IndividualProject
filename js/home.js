@@ -180,7 +180,9 @@ form.addEventListener("submit", async (event) => {
   saveTrip(trip);
   // Flights, hotels and tips don't need the survey answers, so they can start now.
   // Without the survey, things to do can start too.
-  startSearchesEarly(trip, getDestination(trip.destination), trip.surveyOn ? ["stay", "guide"] : ["stay", "guide", "things"]);
+  // With the survey on, flights and hotels wait for the answers, because some of them
+  // (cabin bags, free cancellation) change the search and would use a second one.
+  startSearchesEarly(trip, getDestination(trip.destination), trip.surveyOn ? ["guide"] : ["stay", "guide", "things"]);
   setCurrentTripId(trip.id);
   window.location.href = trip.surveyOn ? "survey.html" : "workspace.html";
 });

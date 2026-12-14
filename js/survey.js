@@ -9,6 +9,7 @@ import { CONFIG } from "./config.js";
 import { getDestination } from "./data/places.js";
 import { getTrip, saveTrip, getCurrentTripId } from "./store.js";
 import { buildPlan } from "./planner.js";
+import { startSearchesEarly } from "./results.js";
 
 // [value, label] pairs. "multi" questions are checkboxes, the rest pick one.
 const QUESTIONS = {
@@ -116,5 +117,6 @@ form.addEventListener("submit", (event) => {
     trip.activePlan = 0;
   }
   saveTrip(trip);
+  startSearchesEarly(trip, dest, ["stay", "things"]);
   window.location.href = "workspace.html";
 });
