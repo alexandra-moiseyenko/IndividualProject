@@ -159,6 +159,8 @@ export function setupChat(actions) {
     const alt = actions.alternatives(actions.currentDay(), 1)[0];
     if (alt) ideas.push(`Add ${alt.place.name}`);
     ideas.push("What's free?");
+    // shows the chat can answer general travel questions too, not just edit the plan
+    ideas.push(`Do I need cash in ${getDestination(actions.trip().destination).name}?`);
     for (const idea of ideas) {
       const b = document.createElement("button");
       b.type = "button";

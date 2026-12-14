@@ -446,6 +446,7 @@ textarea {
 }
 
 .survey__intro { margin-bottom: var(--space-6); }
+.survey__skip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin: 0 0 var(--space-3); }
 
 .survey fieldset {
   border: 0;

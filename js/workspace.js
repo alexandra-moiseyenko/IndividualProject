@@ -254,6 +254,10 @@ function renderStops(result) {
 
   // plan-wide and day flags from the rule check
   const flags = [...result.flags, ...day.flags];
+  const pick = trip.search?.stay?.data?.pick;
+  if (pick && pick.cost + result.total > trip.budget * 1.05) {
+    flags.unshift(`With the best fit flights and hotel (${money(pick.cost)}) this trip is ${money(pick.cost + result.total - trip.budget)} over budget. Try cheaper stops, or a cheaper hotel on the Flights and hotels tab.`);
+  }
   $("flags").innerHTML = "";
   for (const f of flags) {
     const li = document.createElement("li");
@@ -451,7 +455,7 @@ const results = setupResults({
   dest,
   save: () => {
     saveTrip(trip);
-    renderBudget(checkPlan(trip, plan()));
+    render(); // the budget and its warning include the flights and hotel once they arrive
   },
   forecast: () => state.forecast,
 });
