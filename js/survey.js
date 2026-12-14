@@ -96,6 +96,18 @@ if (trip.prefs) {
   }
 }
 
+// Skipping saves no answers at all, so the plan and searches use the trip details only
+const skip = document.getElementById("skip-survey");
+if (editing) skip.parentElement.hidden = true;
+skip.addEventListener("click", () => {
+  trip.prefs = null;
+  trip.plans = [buildPlan(trip)];
+  trip.activePlan = 0;
+  saveTrip(trip);
+  startSearchesEarly(trip, dest, ["stay", "things"]);
+  window.location.href = "workspace.html";
+});
+
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   const prefs = {};

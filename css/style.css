@@ -273,6 +273,7 @@ textarea {
 .trip-sentence #destination { min-width: 5ch; }
 
 .hero h1 {
+  text-wrap: balance;
   font-size: clamp(var(--step-3), 5vw, var(--step-5));
   max-width: 16ch;
   margin-bottom: var(--space-2);
@@ -864,7 +865,7 @@ textarea {
 .result-card__top strong { flex: 1; }
 .result-card__price { font: 800 var(--step-1) var(--font-display); white-space: nowrap; }
 .result-card__logo { width: 28px; height: 28px; object-fit: contain; }
-.result-card__image { width: calc(100% + 2 * var(--space-4)); margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) var(--space-2); height: 140px; object-fit: cover; border-radius: var(--radius-small) var(--radius-small) 0 0; background: var(--land); }
+.result-card__image { max-width: none; width: calc(100% + 2 * var(--space-4)); margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) var(--space-2); height: 140px; object-fit: cover; border-radius: var(--radius-small) var(--radius-small) 0 0; background: var(--land); }
 .result-card__why { color: var(--teal-dark); }
 .result-card__warn { color: var(--flag); font-size: var(--step--1); }
 .result-card__warn::before { content: "! "; font-weight: 700; }
@@ -908,6 +909,9 @@ textarea {
   .section, .survey { padding: var(--space-6) var(--space-4); }
   .steps { grid-template-columns: 1fr; gap: var(--space-5); }
   .ideas { grid-template-columns: 1fr; }
+  /* all four tabs visible on a phone, two by two */
+  .view-tabs { display: grid; grid-template-columns: 1fr 1fr; padding: 0; overflow: visible; }
+  .view-tabs button { padding: var(--space-2) var(--space-3); font-size: var(--step--1); white-space: normal; text-align: left; }
   .idea { min-height: 140px; }
   .trust { grid-template-columns: 1fr; }
   .trip-card { padding: var(--space-4); }

@@ -125,6 +125,8 @@ export function setupResults({ trip, dest, save, forecast }) {
     state.view = view;
     document.querySelectorAll("#view-tabs [data-view]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
     const results = view !== "plan";
+    $("results").scrollTop = 0;
+    if (window.matchMedia("(max-width: 760px)").matches) document.getElementById("view-tabs").scrollIntoView({ block: "start" });
     $("ws-grid").classList.toggle("ws-grid--results", results);
     $("results").hidden = !results;
     $("itinerary").hidden = results;
@@ -172,7 +174,7 @@ export function setupResults({ trip, dest, save, forecast }) {
 
   function subtitle(kind, saved) {
     const parts = [kind === "stay" ? `From ${trip.origin || "London"}` : dest.name, `${trip.travellers} ${trip.travellers === 1 ? "traveller" : "travellers"}`, `${money(trip.budget)} budget`];
-    parts.push(trip.surveyOn ? "using your preferences" : "from trip details only");
+    parts.push(trip.surveyOn && trip.prefs ? "using your preferences" : "from trip details only");
     return parts.join(", ") + ".";
   }
 
@@ -323,7 +325,8 @@ export function setupResults({ trip, dest, save, forecast }) {
   // ---------- things to do ----------
 
   function renderThings(body, data) {
-    const items = (data.items || []).filter((item) => typeof item.price === "number");
+    // older saved searches could hold paid tours marked as £0, so those are left out too
+    const items = (data.items || []).filter((item) => typeof item.price === "number" && (item.price > 0 || /free/i.test(item.kind || "")));
     if (!items.length) {
       body.append(el("p", "hint", "I couldn't find prices for anything this time. Press Search again, or ask the chat for ideas."));
     } else {
@@ -432,7 +435,7 @@ export function setupResults({ trip, dest, save, forecast }) {
   function sources(list) {
     if (!list?.length) return document.createDocumentFragment();
     const box = el("details", "sources");
-    box.append(el("summary", null, `Sources (${list.length})`));
+    box.append(el("summary", null, `Where this came from (${list.length} ${list.length === 1 ? "page" : "pages"})`));
     const ul = el("ul");
     for (const s of list) {
       const li = el("li");

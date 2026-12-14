@@ -161,11 +161,14 @@ function commit(message) {
 function renderHeader() {
   $("trip-title").textContent = `${dest.name}, ${shortDate.format(parseDate(trip.start))} to ${shortDate.format(parseDate(trip.end))}`;
   const people = `${trip.travellers} ${trip.travellers === 1 ? "traveller" : "travellers"}`;
-  const mode = trip.surveyOn
-    ? '<span class="mode-tag">Planned with your preferences</span>'
-    : '<span class="mode-tag mode-tag--off">Planned from trip details only</span>';
+  const mode = !trip.surveyOn
+    ? '<span class="mode-tag mode-tag--off">Planned from trip details only</span>'
+    : trip.prefs
+      ? '<span class="mode-tag">Planned with your preferences</span>'
+      : '<span class="mode-tag mode-tag--off">Survey skipped, planned from trip details</span>';
   $("trip-meta").innerHTML = `${people}, ${money(trip.budget)} budget. ${mode}`;
   $("edit-prefs").hidden = !trip.surveyOn;
+  $("edit-prefs").textContent = trip.prefs ? "Edit preferences" : "Add preferences";
   document.title = `Waymark | ${dest.name}`;
 }
 

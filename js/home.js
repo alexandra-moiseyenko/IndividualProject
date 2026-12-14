@@ -129,7 +129,12 @@ setupIntroChat({ fillTrip, resolveCity, rememberCities, submit: () => form.reque
 // The sample city cards fill in the form and take you back up to it
 document.querySelectorAll("#ideas [data-city]").forEach((card) =>
   card.addEventListener("click", () => {
-    fillTrip({ destinationLabel: card.dataset.city, budget: Number(card.dataset.budget), travellers: 2 });
+    // a long weekend, Friday to Monday, at least two weeks away
+    const friday = new Date();
+    friday.setDate(friday.getDate() + 14 + ((5 - friday.getDay() + 7) % 7));
+    const monday = new Date(friday);
+    monday.setDate(friday.getDate() + 3);
+    fillTrip({ destinationLabel: card.dataset.city, budget: Number(card.dataset.budget), travellers: 2, start: toIso(friday), end: toIso(monday) });
     document.getElementById("plan").scrollIntoView({ behavior: "smooth" });
     destinationInput.focus({ preventScroll: true });
   }),

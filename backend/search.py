@@ -659,15 +659,28 @@ def _parse_json(text: str) -> dict:
 
 
 def _sources(response) -> list[dict]:
+    """Pages the answer is based on. Citations come first; when the answer is plain JSON the
+    model doesn't add any, so the pages it opened and the search results it read are used instead."""
     seen, out = set(), []
+
+    def add(url, title=""):
+        if isinstance(url, str) and url.startswith("https://") and url not in seen:
+            seen.add(url)
+            out.append({"title": title or url, "url": url})
+
     for item in response.output or []:
         for part in getattr(item, "content", None) or []:
             for note in getattr(part, "annotations", None) or []:
-                url = getattr(note, "url", None)
-                if getattr(note, "type", "") == "url_citation" and url and url not in seen and url.startswith("https://"):
-                    seen.add(url)
-                    out.append({"title": getattr(note, "title", "") or url, "url": url})
-    return out[:12]
+                if getattr(note, "type", "") == "url_citation":
+                    add(getattr(note, "url", None), getattr(note, "title", ""))
+    for item in response.output or []:
+        action = getattr(item, "action", None) if getattr(item, "type", "") == "web_search_call" else None
+        if action is None:
+            continue
+        add(getattr(action, "url", None))  # a page it opened
+        for source in getattr(action, "sources", None) or []:
+            add(getattr(source, "url", None))
+    return out[:10]
 
 
 PRICE_RATES = {"£": 1.0, "€": 0.86, "$": 0.79, "eur": 0.86, "usd": 0.79, "gbp": 1.0}
@@ -730,6 +743,7 @@ def web_guide(kind: str, req: SearchRequest, client_fn, model: str, effort: str)
         instructions=f"{prompt}\n\nUse at most {most} searches, then write the answer from what you found.",
         input=trip_brief(req, kind),
         max_tool_calls=most,
+        include=["web_search_call.action.sources"],
         tools=[
             {
                 "type": "web_search",
