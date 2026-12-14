@@ -9,9 +9,6 @@ export const CONFIG = {
   // These questions stay hidden until the University confirms the lawful basis.
   showSensitiveQuestions: false,
 
-  // Longest trip the prototype will plan.
-  maxDays: 7,
-
   // Planning rules used by the rule check.
   dayStart: "09:30",
   latestFinish: "22:30",

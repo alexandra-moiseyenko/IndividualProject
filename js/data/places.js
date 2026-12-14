@@ -70,8 +70,31 @@ export const DESTINATIONS = {
   },
 };
 
+// Cities found through search are saved here with the places loaded for them,
+// so a saved trip still opens if the place search is down later.
+const SEARCHED_KEY = "tt.destinations";
+
+let cache = null;
+
+function searchedDestinations() {
+  if (cache) return cache;
+  try {
+    cache = JSON.parse(localStorage.getItem(SEARCHED_KEY)) || {};
+  } catch {
+    cache = {};
+  }
+  return cache;
+}
+
+export function saveSearchedDestination(key, destination) {
+  const all = searchedDestinations();
+  all[key] = destination;
+  localStorage.setItem(SEARCHED_KEY, JSON.stringify(all));
+  cache = all;
+}
+
 export function getDestination(key) {
-  return DESTINATIONS[key] || null;
+  return DESTINATIONS[key] || searchedDestinations()[key] || null;
 }
 
 export function getPlace(destinationKey, placeId) {

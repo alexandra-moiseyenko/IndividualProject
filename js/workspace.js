@@ -2,7 +2,7 @@
 // Every edit goes through `actions`, which saves the trip and redraws everything,
 // so the schedule, map and budget can't get out of step with each other.
 
-import { DESTINATIONS } from "./data/places.js";
+import { getDestination } from "./data/places.js";
 import { getTrip, saveTrip, getCurrentTripId } from "./store.js";
 import { checkPlan, alternatives, buildPlan, parseDate, toClock } from "./planner.js";
 import { getForecast, weatherLabel } from "./api.js";
@@ -14,7 +14,7 @@ if (!trip || !trip.plans.length) {
   throw new Error("No trip to show");
 }
 
-const dest = DESTINATIONS[trip.destination];
+const dest = getDestination(trip.destination);
 const state = { day: 0, swapOpen: null, forecast: undefined };
 
 const $ = (id) => document.getElementById(id);
@@ -375,14 +375,6 @@ function render() {
   renderMap(result);
   chat.refreshSuggestions();
 }
-
-// small screens: the chat slides in from the side
-$("chat-toggle").addEventListener("click", () => {
-  const open = $("chat").classList.toggle("chat--open");
-  $("chat-toggle").setAttribute("aria-expanded", String(open));
-  $("chat-toggle").textContent = open ? "Close chat" : "Chat";
-  if (open) $("chat-input").focus();
-});
 
 const chat = setupChat(actions);
 setupMap();

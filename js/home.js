@@ -1,27 +1,69 @@
-// Home page: the trip details form and the saved trips list.
+// Home page: the trip details form, city search, the intro chat and saved trips.
 
-import { DESTINATIONS } from "./data/places.js";
-import { CONFIG } from "./config.js";
+import { DESTINATIONS, getDestination } from "./data/places.js";
+import { searchCities, prepareDestination } from "./data/world.js";
 import { newId, saveTrip, listTrips, deleteTrip, setCurrentTripId } from "./store.js";
 import { buildPlan, parseDate, toIso } from "./planner.js";
+import { setupIntroChat } from "./intro-chat.js";
 
 const form = document.getElementById("trip-form");
-const destinationSelect = document.getElementById("destination");
+const destinationInput = document.getElementById("destination");
+const cityList = document.getElementById("city-list");
 const startInput = document.getElementById("start");
 const endInput = document.getElementById("end");
 const travellersInput = document.getElementById("travellers");
+const budgetInput = document.getElementById("budget");
 const travellerWord = document.getElementById("traveller-word");
 const surveySwitch = document.getElementById("survey-on");
 const planButton = document.getElementById("plan-button");
 const surveyHint = document.getElementById("survey-hint");
 const errorBox = document.getElementById("form-error");
 
-// Fill the destination list from the data file
-for (const [key, dest] of Object.entries(DESTINATIONS)) {
-  destinationSelect.add(new Option(dest.name, key));
+// ---------- city search ----------
+
+// label shown in the box -> city object from the search
+const cityChoices = new Map();
+
+function rememberCities(cities) {
+  cityList.innerHTML = "";
+  for (const city of cities) {
+    cityChoices.set(city.label.toLowerCase(), city);
+    const option = document.createElement("option");
+    option.value = city.label;
+    cityList.append(option);
+  }
 }
 
-// Default dates: a long weekend starting next Friday
+// start with the sample cities in the list
+rememberCities(Object.entries(DESTINATIONS).map(([key, d]) => ({ key, name: d.name, country: d.country, label: `${d.name}, ${d.country}`, centre: d.centre, sample: true })));
+destinationInput.value = "Lisbon, Portugal";
+
+function sizeDestinationBox() {
+  destinationInput.style.width = `${Math.max(5, Math.min(destinationInput.value.length + 3, 24))}ch`;
+}
+sizeDestinationBox();
+
+let searchTimer = null;
+destinationInput.addEventListener("input", () => {
+  sizeDestinationBox();
+  clearTimeout(searchTimer);
+  const query = destinationInput.value;
+  if (cityChoices.has(query.toLowerCase())) return; // picked from the list
+  searchTimer = setTimeout(async () => rememberCities(await searchCities(query)), 300);
+});
+
+// Finds the city for whatever is typed, searching if it wasn't picked from the list
+async function resolveCity(text) {
+  const typed = text.trim().toLowerCase();
+  if (!typed) return null;
+  if (cityChoices.has(typed)) return cityChoices.get(typed);
+  const results = await searchCities(text);
+  rememberCities(results);
+  return results[0] || null;
+}
+
+// ---------- dates, travellers, survey switch ----------
+
 const today = new Date();
 const friday = new Date(today);
 friday.setDate(today.getDate() + ((5 - today.getDay() + 7) % 7 || 7));
@@ -37,9 +79,10 @@ startInput.addEventListener("change", () => {
   if (endInput.value < startInput.value) endInput.value = startInput.value;
 });
 
-travellersInput.addEventListener("input", () => {
+function updateTravellerWord() {
   travellerWord.textContent = Number(travellersInput.value) === 1 ? "traveller" : "travellers";
-});
+}
+travellersInput.addEventListener("input", updateTravellerWord);
 
 function updateSurveyText() {
   if (surveySwitch.checked) {
@@ -53,24 +96,43 @@ function updateSurveyText() {
 surveySwitch.addEventListener("change", updateSurveyText);
 updateSurveyText();
 
+// The intro chat fills in the sentence through this
+function fillTrip(fields) {
+  if (fields.destinationLabel) {
+    destinationInput.value = fields.destinationLabel;
+    sizeDestinationBox();
+  }
+  if (fields.start) {
+    startInput.value = fields.start;
+    endInput.min = fields.start;
+  }
+  if (fields.end) endInput.value = fields.end;
+  if (fields.travellers) {
+    travellersInput.value = fields.travellers;
+    updateTravellerWord();
+  }
+  if (fields.budget) budgetInput.value = fields.budget;
+}
+
+setupIntroChat({ fillTrip, resolveCity, rememberCities, submit: () => form.requestSubmit() });
+
+// ---------- submitting ----------
+
 function validate(data) {
   if (!data.start || !data.end) return "Choose the first and last day of your trip.";
   if (data.end < data.start) return "The last day needs to be on or after the first day.";
-  const days = (parseDate(data.end) - parseDate(data.start)) / 86400000 + 1;
-  if (days > CONFIG.maxDays) return `The prototype plans up to ${CONFIG.maxDays} days. Shorten the trip to continue.`;
   if (!(data.travellers >= 1)) return "Enter at least 1 traveller.";
   if (!(data.budget >= 50)) return "Enter a budget of at least €50.";
   return "";
 }
 
-form.addEventListener("submit", (event) => {
+form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const data = {
-    destination: destinationSelect.value,
     start: startInput.value,
     end: endInput.value,
     travellers: Number(travellersInput.value),
-    budget: Number(document.getElementById("budget").value),
+    budget: Number(budgetInput.value),
     surveyOn: surveySwitch.checked,
   };
 
@@ -78,18 +140,32 @@ form.addEventListener("submit", (event) => {
   errorBox.textContent = problem;
   if (problem) return;
 
-  const trip = { id: newId(), ...data, prefs: null, plans: [], activePlan: 0, createdAt: new Date().toISOString() };
-
-  if (trip.surveyOn) {
-    saveTrip(trip);
-    setCurrentTripId(trip.id);
-    window.location.href = "survey.html";
-  } else {
-    trip.plans = [buildPlan(trip)];
-    saveTrip(trip);
-    setCurrentTripId(trip.id);
-    window.location.href = "workspace.html";
+  planButton.disabled = true;
+  const city = await resolveCity(destinationInput.value);
+  if (!city) {
+    errorBox.textContent = destinationInput.value.trim()
+      ? `I couldn't find "${destinationInput.value.trim()}". Check the spelling or pick a city from the list.`
+      : "Type where you're going.";
+    planButton.disabled = false;
+    return;
   }
+
+  try {
+    if (!city.sample) errorBox.textContent = `Finding places in ${city.name}...`;
+    data.destination = await prepareDestination(city);
+    errorBox.textContent = "";
+  } catch (err) {
+    console.warn(err);
+    errorBox.textContent = `I couldn't load places for ${city.name} right now. Try again in a minute, or pick Lisbon, Barcelona or Rome.`;
+    planButton.disabled = false;
+    return;
+  }
+
+  const trip = { id: newId(), ...data, prefs: null, plans: [], activePlan: 0, createdAt: new Date().toISOString() };
+  if (!trip.surveyOn) trip.plans = [buildPlan(trip)];
+  saveTrip(trip);
+  setCurrentTripId(trip.id);
+  window.location.href = trip.surveyOn ? "survey.html" : "workspace.html";
 });
 
 // ---------- saved trips ----------
@@ -102,14 +178,14 @@ function renderSaved() {
   box.innerHTML = "";
 
   if (!trips.length) {
-    box.innerHTML = '<p class="empty">No saved trips yet. Fill in the sentence above to plan your first one.</p>';
+    box.innerHTML = '<p class="empty">No saved trips yet. Fill in the sentence above or tell the chat where you are going.</p>';
     return;
   }
 
   const list = document.createElement("ul");
   list.className = "saved-list";
   for (const trip of trips) {
-    const dest = DESTINATIONS[trip.destination];
+    const dest = getDestination(trip.destination);
     const li = document.createElement("li");
     li.innerHTML = `
       <div>
@@ -120,7 +196,7 @@ function renderSaved() {
         <a class="button button--small" href="workspace.html">Open</a>
         <button class="button button--small button--quiet" type="button">Delete</button>
       </div>`;
-    li.querySelector("strong").textContent = `${dest ? dest.name : trip.destination}, ${dateFormat.format(parseDate(trip.start))} to ${dateFormat.format(parseDate(trip.end))}`;
+    li.querySelector("strong").textContent = `${dest ? dest.name : "Unknown place"}, ${dateFormat.format(parseDate(trip.start))} to ${dateFormat.format(parseDate(trip.end))}`;
     li.querySelector(".hint").textContent = `${trip.travellers} ${trip.travellers === 1 ? "traveller" : "travellers"}, €${trip.budget} budget, ${trip.plans.length} ${trip.plans.length === 1 ? "plan" : "plans"}`;
     li.querySelector("a").addEventListener("click", () => setCurrentTripId(trip.id));
     li.querySelector("button").addEventListener("click", () => {

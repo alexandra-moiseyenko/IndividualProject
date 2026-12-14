@@ -246,34 +246,29 @@ textarea {
     var(--paper);
 }
 
-.hero__inner { position: relative; max-width: 1100px; margin: 0 auto; }
+.hero__inner { position: relative; max-width: 1200px; margin: 0 auto; }
+.hero__inner--split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.75fr);
+  gap: var(--space-7);
+  align-items: start;
+}
+
+/* the chat on the home page sits on the map circles */
+.chat--intro {
+  height: 520px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+  box-shadow: 0 18px 40px -24px rgba(28, 42, 51, 0.45);
+}
+.chat--intro .chat__head h2 { font-family: var(--font-display); font-size: var(--step-2); font-weight: 800; }
+.trip-sentence #destination { min-width: 5ch; }
 
 .hero h1 {
   font-size: clamp(var(--step-3), 6vw, var(--step-5));
   max-width: 14ch;
   margin-bottom: var(--space-6);
-}
-
-.hero__route {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-.hero__route path {
-  fill: none;
-  stroke: var(--route);
-  stroke-width: 5;
-  stroke-linecap: round;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: draw-route 2.2s 0.3s ease-out forwards;
-}
-.hero__route circle { fill: var(--white); stroke: var(--ink); stroke-width: 3; }
-
-@keyframes draw-route {
-  to { stroke-dashoffset: 0; }
 }
 
 /* the trip form is written as one sentence */
@@ -687,8 +682,6 @@ textarea {
 }
 .chat__suggestions { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: 0 var(--space-3) var(--space-3); }
 
-.chat-toggle { display: none; }
-
 .toast {
   position: fixed;
   left: 50%;
@@ -708,33 +701,31 @@ textarea {
 /* ---------- smaller screens ---------- */
 
 @media (max-width: 1100px) {
-  .ws-grid { grid-template-columns: minmax(300px, 380px) 1fr; }
-  .chat {
-    position: fixed;
-    right: 0;
-    top: 0;
-    bottom: 0;
-    width: min(360px, 100%);
-    z-index: 900;
-    transform: translateX(100%);
-    transition: transform 0.2s;
-    box-shadow: -8px 0 24px rgba(28, 42, 51, 0.18);
+  /* the chat stays on screen, under the map */
+  .ws-grid {
+    grid-template-columns: minmax(300px, 380px) 1fr;
+    grid-template-rows: 1fr minmax(260px, 40%);
   }
-  .chat--open { transform: translateX(0); }
-  .chat-toggle { display: inline-flex; }
+  .itinerary { grid-row: 1 / span 2; }
+  .chat { grid-column: 2; grid-row: 2; border-left: 0; border-top: 1px solid var(--rule); }
+}
+
+@media (max-width: 960px) {
+  .hero__inner--split { grid-template-columns: 1fr; gap: var(--space-6); }
+  .chat--intro { height: 440px; }
 }
 
 @media (max-width: 760px) {
   .site-header { padding: var(--space-3) var(--space-4); }
   .hero { padding: var(--space-7) var(--space-4) var(--space-6); background: var(--paper); }
-  .hero__route { display: none; }
   .section, .survey { padding: var(--space-6) var(--space-4); }
   .steps { grid-template-columns: 1fr; gap: var(--space-5); }
   .site-nav { gap: var(--space-3); }
 
   .workspace-body { height: auto; overflow: visible; }
   .ws-grid { display: flex; flex-direction: column; }
-  .map-panel { height: 320px; order: -1; }
+  .map-panel { height: 320px; order: -2; }
+  .chat { order: -1; height: 380px; border-top: 1px solid var(--rule); }
   .itinerary { border-right: 0; }
   .stops-scroll { overflow: visible; }
 }
@@ -744,5 +735,4 @@ textarea {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
-  .hero__route path { stroke-dashoffset: 0; }
 }

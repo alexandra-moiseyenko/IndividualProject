@@ -2,7 +2,7 @@
 // and opens the workspace. Also used to edit answers later (?edit=1).
 
 import { CONFIG } from "./config.js";
-import { DESTINATIONS } from "./data/places.js";
+import { getDestination } from "./data/places.js";
 import { getTrip, saveTrip, getCurrentTripId } from "./store.js";
 import { buildPlan, interestsFromText } from "./planner.js";
 
@@ -37,7 +37,7 @@ if (!CONFIG.showSensitiveQuestions) {
 }
 
 const form = document.getElementById("survey-form");
-const dest = DESTINATIONS[trip.destination];
+const dest = getDestination(trip.destination);
 document.getElementById("survey-trip").textContent =
   `Your answers shape which places I suggest in ${dest.name}. Every question is optional, and you can change them later from your plan.`;
 

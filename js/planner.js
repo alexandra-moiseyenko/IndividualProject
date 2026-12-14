@@ -27,7 +27,7 @@ export function tripDays(trip) {
   const days = [];
   const cur = parseDate(trip.start);
   const end = parseDate(trip.end);
-  while (cur <= end && days.length < CONFIG.maxDays) {
+  while (cur <= end) {
     days.push(toIso(cur));
     cur.setDate(cur.getDate() + 1);
   }
