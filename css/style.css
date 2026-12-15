@@ -135,7 +135,7 @@ img, svg { display: block; max-width: 100%; }
 .brand svg { width: 28px; height: 28px; }
 
 .site-nav { display: flex; gap: var(--space-5); }
-.site-nav a { color: var(--ink); text-decoration: none; font-weight: 500; }
+.site-nav a { color: var(--ink); text-decoration: none; font-weight: 500; white-space: nowrap; }
 .site-nav a:hover,
 .site-nav a[aria-current="page"] { text-decoration: underline; text-decoration-color: var(--route); text-decoration-thickness: 3px; }
 
@@ -673,7 +673,7 @@ textarea {
 .stop__flag { font-size: var(--step--1); color: var(--flag); margin: var(--space-2) 0 0; }
 .stop__tools { display: flex; gap: var(--space-1); margin-top: var(--space-3); flex-wrap: wrap; }
 /* on a computer the edit buttons only show for the card you point at or tab into */
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .stop__tools { height: 0; margin-top: 0; overflow: hidden; opacity: 0; transition: opacity 0.15s; }
   .stop__card:hover .stop__tools,
   .stop__card:focus-within .stop__tools { height: auto; margin-top: var(--space-3); overflow: visible; opacity: 1; }
@@ -918,7 +918,8 @@ textarea {
 }
 
 @media (max-width: 760px) {
-  .site-header { padding: var(--space-3) var(--space-4); }
+  .site-header .brand { font-size: var(--step-1); }
+  .site-header { padding: var(--space-3) var(--space-4); flex-wrap: wrap; row-gap: 0; column-gap: var(--space-3); }
   .hero { padding: var(--space-7) var(--space-4) var(--space-6); background: var(--paper); }
   .section, .survey { padding: var(--space-6) var(--space-4); }
   .steps { grid-template-columns: 1fr; gap: var(--space-5); }
@@ -941,7 +942,44 @@ textarea {
   .stops-scroll { overflow: visible; }
   .results { order: -3; overflow: visible; }
   .results__inner { padding: var(--space-4); }
+  /* the plan's actions wrap instead of being cut off at the edge */
+  .plan-tabs { flex-wrap: wrap; padding: 0 var(--space-3); overflow: visible; }
+  .result-link { overflow-wrap: anywhere; }
 }
+
+/* fingers need bigger targets than a mouse (about 44px) */
+@media (pointer: coarse), (max-width: 760px) {
+  .button--small { min-height: 44px; }
+  .icon-button { width: 44px; height: 44px; }
+  .stop__tools { gap: var(--space-2); }
+  .plan-tabs button, .view-tabs button { min-height: 44px; }
+  .result-link { display: inline-block; padding: 0.7rem 0; }
+  summary { min-height: 44px; display: flex; align-items: center; }
+  input:not([type="checkbox"]):not([type="radio"]), select { min-height: 44px; }
+  .site-nav a, .brand { padding: var(--space-2) 0; }
+}
+
+/* a quick way to the chat on a phone, where it sits under the plan and map */
+.chat-jump {
+  display: none;
+  position: fixed;
+  right: var(--space-4);
+  bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
+  z-index: 1000;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: 999px;
+  background: var(--teal);
+  color: var(--white);
+  font: 700 var(--step-0) var(--font-body);
+  box-shadow: 0 6px 18px rgb(28 42 51 / 0.25);
+  cursor: pointer;
+}
+@media (max-width: 760px) { .chat-jump { display: inline-flex; } }
+.chat-jump[hidden] { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

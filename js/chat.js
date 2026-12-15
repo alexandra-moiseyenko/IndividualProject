@@ -17,6 +17,17 @@ export function setupChat(actions) {
   const suggestionBox = document.getElementById("chat-suggestions");
   const status = document.getElementById("chat-status");
 
+  // On a phone the chat is under the plan and the map, so a button takes you to it.
+  // It's hidden while the chat is on screen.
+  const jump = document.getElementById("chat-jump");
+  if (jump && "IntersectionObserver" in window) {
+    new IntersectionObserver(([entry]) => { jump.hidden = entry.isIntersecting; }).observe(document.getElementById("chat"));
+    jump.addEventListener("click", () => {
+      form.scrollIntoView({ behavior: "smooth", block: "end" });
+      input.focus({ preventScroll: true });
+    });
+  }
+
   function say(text, who = "bot") {
     const div = document.createElement("div");
     div.className = `msg msg--${who}`;
