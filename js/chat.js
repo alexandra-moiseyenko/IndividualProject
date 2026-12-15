@@ -23,7 +23,7 @@ export function setupChat(actions) {
   if (jump && "IntersectionObserver" in window) {
     new IntersectionObserver(([entry]) => { jump.hidden = entry.isIntersecting; }).observe(document.getElementById("chat"));
     jump.addEventListener("click", () => {
-      form.scrollIntoView({ behavior: "smooth", block: "end" });
+      form.scrollIntoView({ block: "end" }); // instant, the chat is a long way down on a phone
       input.focus({ preventScroll: true });
     });
   }

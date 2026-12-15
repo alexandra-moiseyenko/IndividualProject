@@ -923,6 +923,8 @@ textarea {
   .hero { padding: var(--space-7) var(--space-4) var(--space-6); background: var(--paper); }
   .section, .survey { padding: var(--space-6) var(--space-4); }
   .survey h1 { font-size: var(--step-4); }
+  .ws-bar__trip { flex-basis: 100%; }
+  .ws-bar__trip h1 { font-size: var(--step-1); }
   .steps { grid-template-columns: 1fr; gap: var(--space-5); }
   .ideas { grid-template-columns: 1fr; }
   /* all four tabs visible on a phone, two by two */
